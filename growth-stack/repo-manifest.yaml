@@ -1,0 +1,323 @@
+_generated_by: scripts/generate-repo-manifest.py
+_usage: 'Agents: read this file instead of scanning directories. Re-run script when repos change.'
+domains:
+  backend-services:
+    tc-mx-growth-cluster:
+      type: json-config
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-crs:
+      type: python-service
+      own_git: true
+      src_dir: resource
+      test_dir: tests
+      makefile_targets:
+      - install
+      - clean
+      - test
+      - resource-package
+      - testing-package
+      - package
+      has_compass: true
+    tc-mx-growth-event-sls:
+      type: python-service
+      own_git: true
+      src_dir: src
+      test_dir: src/tests
+      makefile_targets:
+      - lint
+      - format
+      - test
+      - coverage
+      - clean
+      deploy: serverless
+      has_compass: true
+    tc-mx-growth-ksqldb-server-svc:
+      type: python-minimal
+      own_git: true
+      src_dir: app
+      makefile_targets:
+      - lint
+      - format
+      - clean
+      has_compass: true
+    tc-mx-growth-moe-notification-center-sls:
+      type: python-service
+      own_git: true
+      src_dir: src
+      test_dir: tests
+      makefile_targets:
+      - lint
+      - format
+      - test
+      - coverage
+      - clean
+      deploy: serverless
+      has_compass: true
+    tc-mx-growth-rsc:
+      type: json-config
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-ses-sls:
+      type: nodejs
+      own_git: true
+      makefile_targets:
+      - install
+      - clean
+      deploy: serverless
+      has_compass: true
+    tc-mx-growth-sls:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-svc:
+      type: python-minimal
+      own_git: true
+      src_dir: app
+      makefile_targets:
+      - lint
+      - format
+      - clean
+      has_compass: true
+  regional-services:
+    ph-growth-profile-mapping-cdc-sls:
+      type: python-service
+      own_git: true
+      src_dir: src
+      test_dir: src/tests
+      makefile_targets:
+      - lint
+      - format
+      - test
+      - coverage
+      - clean
+      deploy: serverless
+      has_compass: true
+    ph-growth-sls:
+      type: python-service
+      own_git: true
+      src_dir: src
+      test_dir: tests
+      makefile_targets:
+      - lint
+      - format
+      - test
+      - coverage
+      - clean
+      deploy: serverless
+    tb-growth-ddb-stream-serverless:
+      type: python-service
+      own_git: true
+      src_dir: src
+      test_dir: src/tests
+      makefile_targets:
+      - lint
+      - format
+      - test
+      - coverage
+      - clean
+      deploy: serverless
+    tb-growth-sls:
+      type: nodejs
+      own_git: true
+      makefile_targets:
+      - install
+      - clean
+      deploy: serverless
+    tc-growth-sls:
+      type: python-minimal
+      own_git: true
+      src_dir: .
+      makefile_targets:
+      - lint
+      - format
+      - clean
+      deploy: serverless
+  analytics-pipeline:
+    tc-mx-growth-mapping-tracking-plan-sls:
+      type: python-service
+      own_git: true
+      src_dir: src
+      test_dir: tests
+      makefile_targets:
+      - test
+      - coverage
+      - clean
+      deploy: serverless
+      has_compass: true
+    tc-mx-growth-segment-config:
+      type: python-minimal
+      own_git: true
+      src_dir: .
+      makefile_targets:
+      - local_build
+      - local_clean
+    tc-mx-growth-segment-firehose-sls:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-segment-sls:
+      type: python-service
+      own_git: true
+      src_dir: src
+      test_dir: src/tests
+      makefile_targets:
+      - test
+      - coverage
+      - clean
+      deploy: serverless
+      has_compass: true
+  data-platform:
+    tc-mx-growth-dbc-master:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+    tc-mx-growth-dynamodb-crud-lib:
+      type: python-minimal
+      own_git: true
+      src_dir: .
+      makefile_targets:
+      - all
+      - testing-package
+      - format
+      - lint
+      - coverage
+      has_compass: true
+    tc-mx-growth-shared-databricks-infra-ingestion:
+      type: json-config
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+  mobile-sdks:
+    android:
+      type: platform-group
+      repos:
+        tc-mx-android-business-analytics:
+          type: kotlin
+          own_git: true
+          has_compass: true
+        tc-mx-android-growth-configuration:
+          type: kotlin
+          own_git: true
+          has_compass: true
+        tc-mx-android-growth-engagement:
+          type: kotlin
+          own_git: true
+          has_compass: true
+        tc-mx-android-navigation:
+          type: kotlin
+          own_git: true
+          has_compass: true
+    ios:
+      type: platform-group
+      repos:
+        ios-segment-appsflyer:
+          type: swift
+          own_git: true
+        ios-segment-moengage:
+          type: swift
+          own_git: true
+        tc-mx-ios-growth-engagement:
+          type: swift
+          own_git: true
+          has_compass: true
+    kmp:
+      type: platform-group
+      repos:
+        tc-mx-kmp-business-analytics:
+          type: kotlin
+          own_git: true
+          has_compass: true
+  infrastructure:
+    tc-mx-growth-common-infra:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-databricks-rgp:
+      type: yaml-config
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-infra:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-ksqldb-server-infra:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-moe-notification-center-sls-infra:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-moe-notification-rgp:
+      type: yaml-config
+      own_git: true
+      makefile_targets:
+      - validate
+    tc-mx-growth-rgp:
+      type: yaml-config
+      own_git: true
+      makefile_targets:
+      - validate
+    tc-mx-growth-segment-firehose-infra:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-segment-rgp:
+      type: yaml-config
+      own_git: true
+      makefile_targets:
+      - validate
+    tc-mx-growth-segment-sls-infra:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-sls-infra:
+      type: stub
+      own_git: true
+      makefile_targets:
+      - validate
+  observability:
+    tc-mx-growth-datadog:
+      type: json-config
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-moe-noti-center-datadog:
+      type: json-config
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+    tc-mx-growth-segment-datadog:
+      type: json-config
+      own_git: true
+      makefile_targets:
+      - validate
+      has_compass: true
+_total_repos: 43
