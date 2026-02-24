@@ -1,0 +1,77 @@
+# Bitbucket Pipelines CI for growth-stack
+# Runs checks scoped to changed sub-repos using path-based triggers.
+#
+# Two-tier philosophy:
+#   Blocking: test failures, import errors, JSON/YAML validation failures
+#   Non-blocking (warnings): style (black/isort), doc gaps, file size
+#
+# Architectural linters (Phase 1B) will be added as blocking checks once built.
+
+image: python:3.11-slim
+
+definitions:
+  caches:
+    pip: ~/.cache/pip
+
+  steps:
+    - step: &install-tools
+        name: Install CI tools
+        caches:
+          - pip
+        script:
+          - pip install black isort pytest pyyaml
+
+    - step: &python-checks
+        name: Python checks (lint + test)
+        caches:
+          - pip
+        script:
+          - pip install black isort pytest pyyaml
+          - |
+            # Detect changed repos
+            CHANGED=$(bash scripts/ci/detect-changed-repos.sh origin/master)
+            if [ -z "$CHANGED" ]; then
+              echo "No changed repos. Skipping."
+              exit 0
+            fi
+
+            FAIL=0
+            for repo in $CHANGED; do
+              if [ -f "$repo/Makefile" ] || [ -f "$repo/makefile" ]; then
+                # Blocking: tests
+                if grep -q "^test:" "$repo/Makefile" 2>/dev/null || grep -q "^test:" "$repo/makefile" 2>/dev/null; then
+                  echo "--- test: $repo"
+                  make -C "$repo" test || FAIL=1
+                fi
+
+                # Blocking: validation (JSON/YAML configs)
+                if grep -q "^validate:" "$repo/Makefile" 2>/dev/null; then
+                  echo "--- validate: $repo"
+                  make -C "$repo" validate || FAIL=1
+                fi
+
+                # Non-blocking: lint (style warnings)
+                if grep -q "^lint:" "$repo/Makefile" 2>/dev/null || grep -q "^lint:" "$repo/makefile" 2>/dev/null; then
+                  echo "--- lint (non-blocking): $repo"
+                  make -C "$repo" lint || echo "WARN: lint failed for $repo (non-blocking)"
+                fi
+              fi
+            done
+
+            exit $FAIL
+
+    - step: &doc-validation
+        name: Doc structure validation
+        script:
+          - echo "Doc validation placeholder — Phase 1B will add scripts/linters/doc-structure.py"
+
+pipelines:
+  pull-requests:
+    '**':
+      - step: *python-checks
+      - step: *doc-validation
+
+  branches:
+    master:
+      - step: *python-checks
+      - step: *doc-validation
