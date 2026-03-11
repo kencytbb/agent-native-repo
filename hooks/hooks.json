@@ -1,5 +1,5 @@
 {
-  "description": "Bootstrap Agent-Native hooks for shaping persistence and plan activation",
+  "description": "Bootstrap Agent-Native hooks for shaping persistence, plan activation, and review enforcement",
   "hooks": {
     "PostToolUse": [
       {
@@ -14,6 +14,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/plan-activation-check.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/review-enforcement.sh",
+            "timeout": 10
           }
         ]
       },
@@ -23,6 +28,11 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/plan-activation-check.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/review-enforcement.sh",
             "timeout": 10
           }
         ]
@@ -34,6 +44,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/plan-activation-check.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/review-enforcement.sh",
+            "timeout": 10
           }
         ]
       }
@@ -44,6 +59,17 @@
           {
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/shaping-persistence-check.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/review-enforcement.sh",
             "timeout": 10
           }
         ]
