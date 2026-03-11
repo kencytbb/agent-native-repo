@@ -15,40 +15,14 @@ After setup, an agent dropped into your repo can read the map, understand domain
 
 ## Installation
 
-### Option A: Local testing (try it now)
+In Claude Code, run:
 
-```bash
-claude --plugin-dir /path/to/bootstrap-agent-native
+```
+/plugin marketplace add kencytbb/agent-native-repo
+/plugin install anr
 ```
 
-### Option B: Install from a marketplace
-
-```bash
-claude plugin install anr@your-marketplace
-```
-
-### Option C: Set up as a git marketplace
-
-1. Push this repo to GitHub (or any git host)
-
-2. Add it as a marketplace in `~/.claude/settings.json`:
-   ```json
-   {
-     "extraKnownMarketplaces": {
-       "your-marketplace": {
-         "source": {
-           "source": "git",
-           "url": "git@github.com:yourorg/your-marketplace.git"
-         }
-       }
-     }
-   }
-   ```
-
-3. Install:
-   ```bash
-   claude plugin install anr@your-marketplace
-   ```
+That's it. All 17 commands and 3 hooks are active immediately.
 
 ### Prerequisites
 
@@ -60,9 +34,10 @@ claude plugin install anr@your-marketplace
 
 ## Quick start
 
-```bash
-# 1. Install the plugin
-claude --plugin-dir /path/to/bootstrap-agent-native
+```
+# 1. Install
+/plugin marketplace add kencytbb/agent-native-repo
+/plugin install anr
 
 # 2. Bootstrap your repo (generates AGENTS.md, CONTEXT.md, manifest, etc.)
 /anr:bootstrap /path/to/your-repo --dry-run   # Preview first
@@ -184,7 +159,7 @@ All three are auto-detected.
 
 ## Hooks (automatic)
 
-The plugin includes two hooks that activate automatically when installed:
+The plugin includes three hooks that activate automatically when installed:
 
 ### Shaping persistence hook
 
@@ -202,6 +177,15 @@ Enforces the ralph-wiggum-loop's plan activation step:
 - After `/anr:ralph-wiggum-loop <path>` — checks that the design doc was copied to `docs/exec-plans/active/`
 - On write to `docs/exec-plans/active/` — verifies back-link to original design doc exists
 - In standalone mode — hints about unactivated design docs that might be relevant
+
+### Review enforcement hook
+
+Enforces the correct review order after implementation:
+
+- After 5+ code file edits — reminds to run `/anr:self-review`
+- After `/anr:self-review` completes — prompts to run `/anr:agent-review`
+- If `/anr:agent-review` runs before `/anr:self-review` — warns about wrong order
+- On session stop — warns if review chain is incomplete
 
 ---
 
@@ -258,7 +242,7 @@ The retrospective phase (Phase 7) runs at the end of every ralph-wiggum-loop ses
 ## Plugin structure
 
 ```
-bootstrap-agent-native/
+plugins/anr/
 ├── .claude-plugin/
 │   └── plugin.json              # Plugin manifest (name: "anr")
 ├── commands/                    # 17 slash commands (/anr:xxx)
@@ -271,7 +255,8 @@ bootstrap-agent-native/
 ├── hooks/                       # Auto-registered hooks
 │   ├── hooks.json
 │   ├── shaping-persistence-check.sh
-│   └── plan-activation-check.sh
+│   ├── plan-activation-check.sh
+│   └── review-enforcement.sh
 ├── scripts/agent/
 │   ├── bootstrap-agent-native.py
 │   └── review-branch.sh
