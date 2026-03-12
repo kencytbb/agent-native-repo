@@ -4,8 +4,17 @@ A marketplace containing plugins for making repositories agent-native.
 
 ## Installation
 
+### Step 1: Add the Marketplace
+
 ```
-/plugin marketplace add kencytbb/agent-native-repo
+/plugin marketplace add git@bitbucket.org:tymerepos/agent-native-system.git
+```
+
+You should see: `Successfully added marketplace: agent-native-marketplace`
+
+### Step 2: Install the Plugin
+
+```
 /plugin install anr
 ```
 

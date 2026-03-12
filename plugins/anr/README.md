@@ -18,7 +18,7 @@ After setup, an agent dropped into your repo can read the map, understand domain
 In Claude Code, run:
 
 ```
-/plugin marketplace add kencytbb/agent-native-repo
+/plugin marketplace add git@bitbucket.org:tymerepos/agent-native-system.git
 /plugin install anr
 ```
 
@@ -36,7 +36,7 @@ That's it. All 17 commands and 3 hooks are active immediately.
 
 ```
 # 1. Install
-/plugin marketplace add kencytbb/agent-native-repo
+/plugin marketplace add git@bitbucket.org:tymerepos/agent-native-system.git
 /plugin install anr
 
 # 2. Bootstrap your repo (generates AGENTS.md, CONTEXT.md, manifest, etc.)
