@@ -40,6 +40,9 @@ Phase 2: TDD Implementation (mandatory — invoke /tdd)
 Phase 3: Pre-Commit Quality Gate (lint, format, tests, coverage)
     |                              Fix issues on working tree
     |
+Phase 3.5: Visual QA (mobile projects only — build, launch, verify demo)
+    |                              Skip for non-mobile projects
+    |
 Phase 4: Commit Clean (test commit first, then feat commit)
     |
 Phase 5: Post-Commit Review — Agent + PR Code Review (max 3 iterations)
@@ -63,6 +66,7 @@ Most quality checks (lint, format, tests, coverage) work on **files**, not commi
 | Tests pass | No | Phase 3 (pre-commit) |
 | Coverage | No | Phase 3 (pre-commit) |
 | Architecture linters | No | Phase 3 (pre-commit) |
+| Visual QA (mobile simulator) | No | Phase 3.5 (pre-commit, mobile only) |
 | TDD compliance (commit order) | Yes | Phase 4 (at commit time) |
 | Agent review (full diff) | Yes | Phase 5 (post-commit) |
 | PR code review | Yes | Phase 5 (post-commit) |
@@ -348,6 +352,126 @@ All code stays uncommitted in the working tree until Phase 4.
 
 Produce the self-review report (same format as `/self-review` skill), but note that TDD compliance is checked at commit time (Phase 4), not here.
 
+## Phase 3.5: Visual QA (Mobile Projects Only)
+
+**Skip this phase entirely** if the detected language (from Language Detection) is NOT Swift or Kotlin/Android. Only run for iOS (Swift/SwiftUI) or Android (Kotlin/Compose/XML) projects.
+
+This phase builds the app, launches it in the simulator/emulator, and verifies the demo criteria from the shaping doc or plan.
+
+### Step 1: Detect platform
+
+Use the language detected in the Language Detection section:
+
+| Signal | Platform | Sim skill | Setup skill |
+|--------|----------|-----------|-------------|
+| `Package.swift`, `*.xcodeproj`, `*.xcworkspace` | iOS | `/iphone-sim` | `/iphone-sim-setup` |
+| `build.gradle`, `build.gradle.kts` with Android plugin | Android | `/android-sim` | `/android-sim-setup` |
+
+If **both** are present (e.g., KMP project), run QA for each platform sequentially.
+
+### Step 2: Accessibility setup (first run only)
+
+On the first Visual QA pass in a session, invoke the setup skill to ensure UI elements are findable:
+
+- **iOS**: Invoke `/iphone-sim-setup` — scans SwiftUI views, adds `.accessibilityLabel()` / `.accessibilityIdentifier()` where missing
+- **Android**: Invoke `/android-sim-setup` — scans Compose/XML, adds `testTag` / `contentDescription` where missing
+
+If the setup skill modifies files, the changes stay on the working tree (they'll be committed in Phase 4 along with other changes).
+
+**Skip on subsequent passes** within the same session (accessibility metadata doesn't change between iterations).
+
+### Step 3: Build and launch
+
+Build the project and install/launch on the simulator:
+
+**iOS:**
+```bash
+# Build (adjust scheme/destination to match the project)
+xcodebuild -scheme <scheme> -destination 'platform=iOS Simulator,name=iPhone 16' build 2>&1 | tail -5
+# Install + launch
+xcrun simctl install booted <path-to-.app>
+xcrun simctl launch booted <bundle-id>
+```
+
+**Android:**
+```bash
+# Build debug APK
+./gradlew assembleDebug 2>&1 | tail -5
+# Install + launch
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell monkey -p <package> -c android.intent.category.LAUNCHER 1
+```
+
+If the build fails, this is a **blocking issue** — report the build error and return to Phase 2/3 to fix it. Do NOT proceed.
+
+### Step 4: Extract demo criteria
+
+Pull verification steps from the upstream document:
+
+| Source | Where to find demo criteria |
+|--------|-----------------------------|
+| **Shaping doc** | `*Demo: ...*` text in each slice, or `## Test Cases` section (T1, T2...) |
+| **Exec plan** | Verification field in each phase |
+| **Breadboard** | Demo statements per slice (`V1: "Widget shows real data"`) |
+| **Standalone task** | Use the user's task description as implicit demo criteria |
+
+Collect these into a checklist:
+```
+VISUAL QA CHECKLIST:
+- [ ] V1 demo: "User can see the login screen with email and password fields"
+- [ ] T1: Given items exist, when user types "foo", matching items display
+- [ ] T3: Given no matches, empty state message displays
+```
+
+### Step 5: Execute verification
+
+For each checklist item, use the simulator skill to verify:
+
+1. **Screenshot** the current state:
+   - iOS: `/iphone-sim screenshot`
+   - Android: `/android-sim screenshot`
+
+2. **Navigate** to the relevant screen using the sim skill:
+   - Find elements: `describe` / `describe-all`
+   - Tap: `/iphone-sim tap <element>` or `/android-sim tap <element>`
+   - Type: `/iphone-sim type <text>` or `/android-sim type <text>`
+
+3. **Verify** the expected state:
+   - Take a screenshot after the action
+   - Use `describe-all` (iOS) or `describe` (Android) to check element presence/content
+   - Compare against the demo criteria
+
+4. **Mark** each checklist item as ✅ PASS or ❌ FAIL with evidence (screenshot path or element dump excerpt)
+
+### Step 6: Handle failures
+
+**If all checks pass** → proceed to Phase 4.
+
+**If any check fails:**
+1. Classify the failure:
+   - **UI bug** (wrong layout, missing element, incorrect text) → fix in source code on working tree
+   - **Logic bug** (wrong data, broken navigation) → may need Phase 2 fixes (add/fix a test first)
+   - **Accessibility gap** (element not findable but visually present) → run the setup skill again on the specific file
+
+2. After fixing, re-run from Step 3 (rebuild + relaunch + re-verify)
+
+3. Maximum **2 iterations**. If still failing after 2 attempts, proceed to Phase 4 with a warning flag — the Visual QA failures will be noted in the Phase 6 summary report for human review.
+
+### Output
+
+```
+VISUAL QA REPORT:
+  Platform: iOS | Android | Both
+  Accessibility setup: ran / skipped (already done)
+  Build: SUCCESS | FAILED (iteration N)
+  Demo checks: N/M passed
+    ✅ V1 demo: "User sees login screen" — screenshot: /tmp/sim_screenshot.png
+    ✅ T1: Search returns results — found 3 items via describe-all
+    ❌ T3: Empty state missing — no "No results" text found (WARN — proceeding)
+  Iterations: N/2
+  Status: PASSED | PASSED_WITH_WARNINGS | BLOCKED (build failure)
+```
+
 ## Phase 4: Commit Clean
 
 After all pre-commit quality gates pass, create clean commits.
@@ -463,6 +587,13 @@ Lines removed: <count>
 Result: PASSED (iteration <N>/3)
 Checks: arch linters, tests, test coverage, style lint, coverage >= 80%
 Warnings: <count> items noted
+
+--- VISUAL QA (Phase 3.5) ---
+Platform: <iOS | Android | Both | Skipped (non-mobile project)>
+Build: <SUCCESS | FAILED>
+Demo checks: <N/M passed | Skipped>
+Status: <PASSED | PASSED_WITH_WARNINGS | BLOCKED | SKIPPED>
+<If warnings: list failed checks>
 
 --- COMMITS (Phase 4) ---
 TDD compliance: YES | NO (test commits before feat commits)

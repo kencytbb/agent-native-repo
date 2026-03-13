@@ -16,6 +16,21 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.2.0] - 2026-03-13
+
+### Added
+
+- **Visual QA phase in ralph-wiggum-loop** (Phase 3.5) — automatically builds, launches, and verifies mobile apps in the iOS Simulator or Android Emulator as part of the dev loop
+  - Auto-detects platform from Language Detection (Swift → iOS, Kotlin/Android → Android)
+  - Invokes `/iphone-sim-setup` or `/android-sim-setup` on first run to add missing accessibility metadata
+  - Extracts demo criteria from shaping docs (`*Demo: ...*`), test cases (`T1, T2...`), exec plan verification fields, or breadboard demo statements
+  - Uses `/iphone-sim` or `/android-sim` to navigate, interact, screenshot, and verify each criterion
+  - Max 2 fix-and-retry iterations before proceeding with warnings
+  - Skipped automatically for non-mobile projects
+- **iPhone Simulator skills** (`/iphone-sim`, `/iphone-sim-setup`) — interact with iOS Simulator via idb and accessibility tree; scan SwiftUI for missing accessibility modifiers
+- **Android Emulator skills** (`/android-sim`, `/android-sim-setup`) — interact with Android Emulator via adb and uiautomator; scan Compose/XML for missing testTag and contentDescription
+- Phase 6 summary report now includes `--- VISUAL QA (Phase 3.5) ---` section
+
 ## [1.1.0] - 2026-03-13
 
 ### Added
