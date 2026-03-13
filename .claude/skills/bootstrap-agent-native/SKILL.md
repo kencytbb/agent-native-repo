@@ -105,18 +105,55 @@ python3 scripts/agent/bootstrap-agent-native.py /path/to/new-repo
 
 1. **Phase A — Scan** (read-only): Walks directories, detects language, framework, build system, tests, deployment method, and key modules for each service
 2. **Phase B — Classify**: Groups services into domains using multiple strategies:
+   - **Domain hints** (highest priority): If `.domain-hints.yaml` exists, uses its prefix-to-domain mapping for stable, semantically correct classification
    - **Nested domains**: `repo/domain-dir/service/` — uses the repo's own directory structure
    - **Multi-module projects**: Parses Maven `pom.xml` `<modules>` and Gradle `settings.gradle` `include()` to discover child modules
-   - **Naming convention**: For flat repos with shared prefix (e.g. `tc-mx-inv-account-sls`, `acme-platform-billing-api`), auto-discovers prefix and type suffixes, extracts functional domain cores, and merges related services hierarchically
+   - **Naming convention** (fallback): For flat repos with shared prefix, auto-discovers prefix and type suffixes, extracts functional domain cores, and merges related services hierarchically
    - **Hybrid merge**: Nested domains and flat services coexist — no services are silently dropped
-3. **Phase C — Generate**: Writes docs, copies skills (bundle > local > generated stubs), copies hooks, wires settings
+3. **Phase C — Generate**: Writes docs, generates domain hints draft (if missing), copies skills, copies hooks, wires settings
+
+## Domain Hints — Configuration-Driven Classification
+
+Pure naming convention can't capture semantic domain boundaries (e.g. `bank-payment` belongs to Funding, `activation` belongs to Account). The **domain hints file** solves this.
+
+### How It Works
+
+On first run, if no `.domain-hints.yaml` exists, the tool auto-generates a draft based on naming convention groups + infrastructure keyword detection. You then refine it to declare the real business domains:
+
+```yaml
+# .domain-hints.yaml
+domains:
+  account:
+    prefixes: [inv-account, inv-activation, inv-activity]
+    description: Account lifecycle, activation, activity tracking
+  funding:
+    prefixes: [inv-funding, inv-bank-payment]
+    description: Payment processing, funding BFF, workflows
+  foreign-exchange:
+    prefixes: [foreign-exchange, fx-report, mambu-fx]
+    description: FX core, ATP, reporting workflows, Mambu integration
+  shared-infra:
+    prefixes: [inv-common, inv-appsync, inv-cluster, inv-datadog]
+    description: Common libs, AppSync, monitoring, data platform
+```
+
+### Matching Rules
+
+- Hint prefixes are matched using **dash-boundary matching** against the full service name — no dependency on the common prefix
+- Longest prefix wins (e.g. `alpaca-stream` beats `alpaca` for `inv-alpaca-stream-svc`)
+- Works across product lines (`foreign-exchange`, `fx-report`, `mambu-fx` can all map to one domain)
+- Services not matching any hint go to an `unclassified` bucket
+
+### Metadata Enrichment
+
+The draft generator also scans `compass.yml` files in each service for `domain` and `description` fields to enrich the hints automatically.
 
 ## Classification Details
 
 ### Service Detection
 Recognizes: `requirements.txt`, `package.json`, `pom.xml`, `build.gradle(.kts)`, `serverless.yml`, `Dockerfile`, `go.mod`, `Cargo.toml`, `Gemfile`, `Package.swift`, `main.tf`, `src/main/java`, `src/main/kotlin`, `settings.gradle(.kts)`
 
-### Naming Convention Grouping (flat repos)
+### Naming Convention Grouping (flat repos, when no hints file)
 For flat monorepos where all services sit at the top level:
 1. Detects common prefix across all names (e.g. `tc-mx-inv-`)
 2. Auto-discovers type suffixes from frequency analysis (e.g. `-sls`, `-infra`, `-svc`, `-api`, `-worker`)
@@ -130,6 +167,7 @@ Java, Python, TypeScript, Go, Kotlin, Ruby, Rust, Swift, Spring Boot, FastAPI, F
 ## After Running
 
 1. Review generated files, especially `AGENTS.md` and `ARCHITECTURE.md`
-2. Adjust domain names or service groupings if the heuristics miscategorized something
-3. Add project-specific context to `CONTEXT.md` files (the generator provides a skeleton)
-4. Run `/self-review` to validate the generated structure
+2. **Edit `.domain-hints.yaml`** to merge fine-grained groups into real business domains
+3. Re-run the tool — it will now use your hints for stable domain classification
+4. Add project-specific context to `CONTEXT.md` files (the generator provides a skeleton)
+5. Run `/self-review` to validate the generated structure

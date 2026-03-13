@@ -65,6 +65,15 @@ TOKEN_BUDGETS = {
     "CONTEXT.md": 160,
 }
 
+DOMAIN_HINTS_FILE = ".domain-hints.yaml"
+
+# Keywords that signal a service is infrastructure/shared (not a business domain)
+INFRA_KEYWORDS = frozenset({
+    "common", "shared", "infra", "cluster", "monitoring", "datadog",
+    "platform", "appsync", "athena", "databricks", "gateway",
+    "resources", "observability", "logging", "telemetry",
+})
+
 
 # ---------------------------------------------------------------------------
 # Phase A — Scan
@@ -489,9 +498,212 @@ def _group_flat_services(flat_services: dict[str, dict]) -> dict[str, dict]:
     return groups
 
 
+# ---------------------------------------------------------------------------
+# Phase B.2 — Domain Hints (configuration-driven classification)
+# ---------------------------------------------------------------------------
+
+def _load_domain_hints(repo_path: Path) -> dict | None:
+    """Load domain classification hints from .domain-hints.yaml.
+
+    Returns dict mapping domain name -> {"prefixes": [...], "description": "..."}
+    or None if no hints file exists.
+    """
+    hints_path = repo_path / DOMAIN_HINTS_FILE
+    if not hints_path.is_file():
+        return None
+    try:
+        content = hints_path.read_text(encoding="utf-8")
+        if yaml:
+            data = yaml.safe_load(content)
+        else:
+            data = json.loads(content)
+        domains = data.get("domains") if data else None
+        if not domains or not isinstance(domains, dict):
+            return None
+        return domains
+    except Exception:
+        return None
+
+
+def _apply_domain_hints(
+    flat_services: dict[str, dict],
+    hints: dict,
+    prefix: str,
+) -> dict[str, dict[str, dict]]:
+    """Classify flat services into domains using the hints file.
+
+    Matching is **prefix-agnostic**: for each service name we check whether any
+    hint prefix appears as a contiguous segment sequence at a dash boundary.
+    We wrap both name and prefix in dashes so ``-<hint>-`` in ``-<name>-``
+    guarantees a clean boundary match.
+
+    Hint prefixes are tried longest-first so more specific prefixes win
+    (e.g. ``alpaca-stream`` beats ``alpaca`` for ``inv-alpaca-stream-svc``).
+    """
+    groups: dict[str, dict[str, dict]] = {}
+    unclassified: dict[str, dict] = {}
+
+    # Build a flat lookup: (hint_prefix, domain_name) sorted longest-first
+    lookup: list[tuple[str, str]] = []
+    for domain_name, conf in hints.items():
+        for p in conf.get("prefixes", []):
+            lookup.append((p, domain_name))
+    lookup.sort(key=lambda t: -len(t[0]))
+
+    for name, info in flat_services.items():
+        norm_name = f"-{name}-"
+        matched_domain = None
+        for hint_prefix, domain_name in lookup:
+            pattern = f"-{hint_prefix}-"
+            if pattern in norm_name:
+                matched_domain = domain_name
+                break
+
+        if matched_domain:
+            groups.setdefault(matched_domain, {})[name] = info
+        else:
+            unclassified[name] = info
+
+    if unclassified:
+        groups["unclassified"] = unclassified
+
+    return groups
+
+
+def _scan_compass_metadata(service_path: Path) -> dict:
+    """Read compass.yml for domain/team metadata if present."""
+    for name in ("compass.yml", "compass.yaml"):
+        compass = service_path / name
+        if compass.is_file():
+            try:
+                content = compass.read_text(encoding="utf-8", errors="ignore")
+                if yaml:
+                    data = yaml.safe_load(content) or {}
+                    return {
+                        "domain": data.get("domain", data.get("team", "")),
+                        "description": data.get("description", ""),
+                    }
+            except Exception:
+                pass
+    return {}
+
+
+def _auto_generate_domain_hints(
+    groups: dict[str, dict[str, dict]],
+    prefix: str,
+    repo_path: Path,
+) -> dict:
+    """Build a domain hints draft from auto-detected fine-grained groups.
+
+    Enriches with compass.yml metadata when available and merges
+    infrastructure-related groups into a single ``shared-infra`` domain.
+    """
+    hints: dict[str, dict] = {}
+    infra_groups: list[str] = []
+
+    for group_name, services in groups.items():
+        # Detect infrastructure by keyword match
+        parts = set(group_name.split("-"))
+        is_infra = bool(parts & INFRA_KEYWORDS)
+
+        # Try compass.yml of first service for description
+        description = ""
+        domain_from_meta = ""
+        for svc_name in services:
+            svc_path = repo_path / svc_name
+            if svc_path.is_dir():
+                meta = _scan_compass_metadata(svc_path)
+                if meta.get("description"):
+                    description = meta["description"]
+                if meta.get("domain"):
+                    domain_from_meta = meta["domain"]
+                break
+
+        if is_infra:
+            infra_groups.append(group_name)
+        else:
+            entry: dict = {
+                "prefixes": [group_name],
+                "description": description or f"TODO: describe {group_name} domain",
+            }
+            if domain_from_meta:
+                entry["_metadata_domain"] = domain_from_meta
+            hints[group_name] = entry
+
+    # Merge all infra groups into one domain
+    if infra_groups:
+        hints["shared-infra"] = {
+            "prefixes": sorted(infra_groups),
+            "description": "Shared infrastructure, common libraries, monitoring",
+        }
+
+    return {"domains": hints}
+
+
+def generate_domain_hints_file(
+    groups: dict[str, dict[str, dict]],
+    prefix: str,
+    repo_path: Path,
+) -> str:
+    """Generate .domain-hints.yaml content as a human-editable draft."""
+    data = _auto_generate_domain_hints(groups, prefix, repo_path)
+
+    lines = [
+        "# .domain-hints.yaml — Domain classification for bootstrap-agent-native",
+        "# Auto-generated draft. Edit to refine domain groupings.",
+        "#",
+        "# Each domain maps a business capability to one or more service prefixes.",
+        "# Prefixes are matched against service names after stripping the common prefix.",
+        "#",
+        "# To merge multiple fine-grained groups into one domain, list all their",
+        "# prefixes under a single domain key. For example:",
+        "#   funding:",
+        "#     prefixes: [funding, bank-payment]",
+        "#     description: Payment processing and funding workflows",
+        "#",
+        f"# Common prefix: '{prefix}'",
+        "",
+        "domains:",
+    ]
+
+    for domain_name, conf in data.get("domains", {}).items():
+        prefixes = conf.get("prefixes", [])
+        desc = conf.get("description", "")
+        lines.append(f"  {domain_name}:")
+        lines.append(f"    prefixes: [{', '.join(prefixes)}]")
+        lines.append(f'    description: "{desc}"')
+        if conf.get("_metadata_domain"):
+            lines.append(f"    # compass.yml domain: {conf['_metadata_domain']}")
+        lines.append("")
+
+    return "\n".join(lines) + "\n"
+
+
+def _classify_flat_services(
+    flat_services: dict[str, dict],
+    hints: dict | None,
+) -> dict[str, dict[str, dict]]:
+    """Classify flat services: use domain hints if available, else naming convention."""
+    if not flat_services:
+        return {}
+    names = sorted(flat_services.keys())
+    prefix = _find_common_prefix(names)
+    if hints and prefix:
+        return _apply_domain_hints(flat_services, hints, prefix)
+    return _group_flat_services(flat_services)
+
+
 def discover_services(repo_path: Path) -> dict[str, dict]:
-    """Discover all services in a repo. Returns {domain: {name: scan_result}}."""
+    """Discover all services in a repo. Returns {domain: {name: scan_result}}.
+
+    If a ``.domain-hints.yaml`` file exists at the repo root, it drives the
+    domain classification for flat services instead of the naming-convention
+    heuristic.  This gives stable, semantically correct domains across runs.
+    """
     domains = {}
+
+    # Load domain hints (configuration-driven classification)
+    hints = _load_domain_hints(repo_path)
 
     # Check if this is a monorepo (has subdirs that are themselves services)
     top_level_dirs = sorted(
@@ -509,7 +721,7 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
             if mod_path.is_dir():
                 child_services[mod_name] = scan_service(mod_path)
         if child_services:
-            return _group_flat_services(child_services)
+            return _classify_flat_services(child_services, hints)
 
     # --- Strategy 1: Nested domains (repo/domain/service/) ---
     monorepo_domains = {}
@@ -545,7 +757,7 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
     if monorepo_domains and flat_services:
         # Merge: domain-grouped services + smart-grouped flat services
         domains = dict(monorepo_domains)
-        grouped_flat = _group_flat_services(flat_services)
+        grouped_flat = _classify_flat_services(flat_services, hints)
         for group_name, group_services in grouped_flat.items():
             if group_name in domains:
                 # Merge into existing domain
@@ -555,7 +767,7 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
     elif monorepo_domains:
         domains = monorepo_domains
     elif flat_services:
-        domains = _group_flat_services(flat_services)
+        domains = _classify_flat_services(flat_services, hints)
     elif is_service_dir(repo_path):
         domains = {"root": {repo_path.name: scan_service(repo_path)}}
     else:
@@ -1504,12 +1716,26 @@ def run(repo_path: Path, dry_run: bool = False, update: bool = False, skills_fro
     domains = discover_services(repo_path)
 
     total = sum(len(r) for r in domains.values())
-    print(f"  Found {total} services in {len(domains)} domains")
+    hints_loaded = _load_domain_hints(repo_path) is not None
+    print(f"  Found {total} services in {len(domains)} domains"
+          f"{' (using .domain-hints.yaml)' if hints_loaded else ''}")
     for domain, repos in domains.items():
         print(f"    {domain}: {', '.join(repos.keys())}")
 
     # Phase C: Generate
     print(f"\nPhase C: Generating agent-native files ...")
+
+    # 0. Domain hints file (generate draft if it doesn't exist yet)
+    hints_path = repo_path / DOMAIN_HINTS_FILE
+    if not hints_path.exists() and len(domains) > 1:
+        # Compute the common prefix from all service names for the draft
+        all_svc_names = sorted(
+            name for repos in domains.values() for name in repos
+        )
+        prefix = _find_common_prefix(all_svc_names)
+        content = generate_domain_hints_file(domains, prefix, repo_path)
+        results.append(write_file(hints_path, content, dry_run, update))
+        print(f"  Generated {DOMAIN_HINTS_FILE} draft — edit it to refine domain groupings")
 
     # 1. repo-manifest.yaml
     content = generate_repo_manifest(domains, repo_path)
