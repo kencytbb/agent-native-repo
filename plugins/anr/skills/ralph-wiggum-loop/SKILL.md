@@ -40,8 +40,8 @@ Phase 2: TDD Implementation (mandatory — invoke /tdd)
 Phase 3: Pre-Commit Quality Gate (lint, format, tests, coverage)
     |                              Fix issues on working tree
     |
-Phase 3.5: Visual QA (mobile projects only — build, launch, verify demo)
-    |                              Skip for non-mobile projects
+Phase 3.5: Visual QA (3-gate skip: mobile? + UI files changed? + demo criteria?)
+    |                              Skip if any gate fails
     |
 Phase 4: Commit Clean (test commit first, then feat commit)
     |
@@ -354,13 +354,49 @@ Produce the self-review report (same format as `/self-review` skill), but note t
 
 ## Phase 3.5: Visual QA (Mobile Projects Only)
 
-**Skip this phase entirely** if the detected language (from Language Detection) is NOT Swift or Kotlin/Android. Only run for iOS (Swift/SwiftUI) or Android (Kotlin/Compose/XML) projects.
-
 This phase builds the app, launches it in the simulator/emulator, and verifies the demo criteria from the shaping doc or plan.
 
-### Step 1: Detect platform
+### Timing: When to Run Visual QA
 
-Use the language detected in the Language Detection section:
+Visual QA is an **end-of-pipeline** check, not a per-slice check. The strategy depends on the execution mode:
+
+| Mode | When Visual QA runs | What it checks |
+|------|-------------------|----------------|
+| **Single slice** (`/ralph-wiggum-loop <doc>`) | After this slice | Current slice demos (full) + prior completed slice demos (smoke) |
+| **All slices** (`/ralph-wiggum-loop <doc> --all`) | **Once, after the LAST slice only** | ALL slice demos across all slices (full comprehensive pass) |
+| **Standalone task** (no plan) | After implementation | Task-specific checks |
+
+**Why skip intermediate slices in `--all` mode:**
+- The UI will change again in the next slice — verifying intermediate state is wasted work
+- One build + one comprehensive pass is cheaper than N builds + N partial passes
+- Phase 3 (unit tests, lint, coverage) still runs every slice — catches logic bugs immediately
+- Visual QA catches **layout/integration/navigation** bugs — those only matter in the final state
+
+**Implementation for `--all` mode:**
+
+During intermediate slices, Phase 3.5 outputs:
+```
+Visual QA: DEFERRED (--all mode, slice V2 of 5 — will run after final slice)
+```
+
+On the **last slice** (all `- [ ]` deliverables will be `- [x]` after this phase), Phase 3.5 runs in **comprehensive mode**:
+1. Collect demo statements and UI test cases from ALL slices (V1 through VN)
+2. Build once, launch once
+3. Verify all demos in a single pass — walking through the full user journey
+
+**Exception — early halt:** If Phase 3 (unit tests) fails on any intermediate slice AND the failure involves UI rendering code, consider running a quick screenshot check to diagnose visually. This is a judgment call, not automatic.
+
+### Skip Gate (evaluate in order — skip on first NO)
+
+**Gate 0 (`--all` mode): Is this the last slice?**
+
+If running in `--all` mode AND this is NOT the last slice → **DEFER** with note: `"Visual QA deferred — intermediate slice in --all mode."`
+
+If running in `--all` mode AND this IS the last slice → proceed to Gate 1 (and run comprehensive mode covering all slices).
+
+#### Gate 1: Is this a mobile project?
+
+Check Language Detection results. If the detected language is NOT Swift or Kotlin/Android → **SKIP**.
 
 | Signal | Platform | Sim skill | Setup skill |
 |--------|----------|-----------|-------------|
@@ -368,6 +404,91 @@ Use the language detected in the Language Detection section:
 | `build.gradle`, `build.gradle.kts` with Android plugin | Android | `/android-sim` | `/android-sim-setup` |
 
 If **both** are present (e.g., KMP project), run QA for each platform sequentially.
+
+#### Gate 2: Do the changes touch UI code?
+
+Inspect the files modified on the working tree (`git diff --name-only` + untracked files). Classify each changed file:
+
+| File pattern | Classification |
+|---|---|
+| `*View*.swift`, `*Screen*.swift`, `*Controller*.swift`, `*.storyboard`, `*.xib` | **UI** |
+| `*Screen*.kt`, `*Composable*.kt`, `*Activity*.kt`, `*Fragment*.kt`, `res/layout/**/*.xml` | **UI** |
+| `*ViewModel*.swift`, `*ViewModel*.kt`, `*Service*`, `*Repository*`, `*API*`, `*Model*` | **Non-UI** |
+| `*Test*`, `*Spec*`, `*.md`, `*.yaml`, `*.json`, `*.plist` (non-storyboard) | **Non-UI** |
+
+**If NO changed files are classified as UI** → **SKIP** with note: `"Visual QA skipped — no UI files changed."`
+
+**If unsure** (file doesn't match any pattern), check whether it contains SwiftUI `View`, `body`, `@Composable`, or layout XML — if yes, classify as UI.
+
+#### Gate 3: Does the current phase/slice have UI affordances and demo criteria?
+
+This gate reads the **structured output** from shaping/breadboarding/slicing to determine if the current slice involves UI work. The shaping pipeline produces precise signals — use them instead of guessing.
+
+**From shaping docs (slices doc / breadboard):**
+
+1. **Check the slice affordance table** for the current phase. Look for `U`-prefixed affordances:
+
+   ```markdown
+   | # | Component | Affordance | Control | Wires Out |
+   |---|-----------|------------|---------|-----------|
+   | U1 | login-screen | email input | type | → N1 |    ← UI affordance
+   | U2 | login-screen | submit button | click | → N2 |  ← UI affordance
+   | N1 | auth-service | validate() | call | → N3 |      ← Code affordance (not UI)
+   ```
+
+   - **Has `U` affordances** → slice involves UI → pass gate
+   - **Only `N` affordances** → slice is backend-only → **SKIP**
+
+2. **Check the demo statement** for the current slice:
+   - `V1: "Widget shows real data from the API"` → has observable UI output → pass
+   - `V1: "API returns correct payload"` → no observable UI → **SKIP**
+
+3. **Check test cases** (`## Test Cases` section) for the current slice. Look at the `Covers` column:
+   - `Covers: R0, U3→N2` → references UI affordance wiring → pass
+   - `Covers: R0, N1→N2` → only code affordance wiring → **SKIP**
+
+**Decision table:**
+
+| Slice has `U` affordances? | Demo references UI? | Test cases wire through `U`? | Run Visual QA? |
+|:-:|:-:|:-:|:-:|
+| YES | YES | YES | **RUN** |
+| YES | YES | NO (or no tests yet) | **RUN** |
+| YES | NO | — | **RUN** (has UI affordances, demo statement may be missing) |
+| NO | — | — | **SKIP** |
+
+**From exec plans (non-shaping):**
+
+If working from an exec plan without breadboard structure, fall back to heuristics:
+
+| Source | Has demo criteria if... |
+|--------|------------------------|
+| **Exec plan** | Phase Verification field mentions: screen, display, show, navigate, tap, form, visible, render, UI |
+| **Standalone task** | User's description mentions UI-observable behavior |
+
+**If NO UI affordances or demo criteria found** → **SKIP** with note: `"Visual QA skipped — slice has no UI affordances (only N-prefixed code affordances)."`
+
+**If working a standalone task with ambiguous description**, check Gate 2 result: if UI files were changed, run a single screenshot verification. If only non-UI files changed, skip.
+
+### Summary of skip logic
+
+```
+Gate 0: --all mode, not last slice?  YES → DEFER ("intermediate slice")
+  ↓ NO (single slice, or last slice in --all)
+Gate 1: Mobile project?              NO  → SKIP ("non-mobile project")
+  ↓ YES
+Gate 2: UI files changed?            NO  → SKIP ("no UI files changed")
+  ↓ YES
+Gate 3: UI affordances + demo?       NO  → SKIP ("no UI affordances")
+  ↓ YES
+→ Run Visual QA
+    - Single slice mode: current slice (full) + prior slices (smoke)
+    - --all mode last slice: ALL slices (full comprehensive)
+    - Standalone: task-specific checks
+```
+
+### Step 1: Detect platform
+
+Use Gate 1 results to determine which platform(s) to test.
 
 ### Step 2: Accessibility setup (first run only)
 
@@ -404,28 +525,96 @@ adb shell monkey -p <package> -c android.intent.category.LAUNCHER 1
 
 If the build fails, this is a **blocking issue** — report the build error and return to Phase 2/3 to fix it. Do NOT proceed.
 
-### Step 4: Extract demo criteria
+### Step 4: Extract demo criteria from shaping artifacts
 
-Pull verification steps from the upstream document:
+Read the upstream document and extract verification steps in priority order. **Structured shaping outputs are preferred over heuristics.**
 
-| Source | Where to find demo criteria |
-|--------|-----------------------------|
-| **Shaping doc** | `*Demo: ...*` text in each slice, or `## Test Cases` section (T1, T2...) |
-| **Exec plan** | Verification field in each phase |
-| **Breadboard** | Demo statements per slice (`V1: "Widget shows real data"`) |
-| **Standalone task** | Use the user's task description as implicit demo criteria |
+#### Priority 1: Slice affordance table + demo statement (from `/breadboarding`)
 
-Collect these into a checklist:
+The most precise source. Each slice's affordance table lists the `U` (UI) affordances with their controls and wiring. The demo statement describes the observable outcome.
+
+```
+From slice V2 affordance table:
+  U1: search input (type) → N1
+  U3: result list (display) ← N2
+
+Demo: "Type 'dharma', results filter live"
+```
+
+**Convert each `U` affordance + its demo into a checklist item:**
 ```
 VISUAL QA CHECKLIST:
-- [ ] V1 demo: "User can see the login screen with email and password fields"
+- [ ] U1: Search input is visible and accepts text input
+- [ ] U3: Result list updates after typing in search
+- [ ] Demo: "Type 'dharma', results filter live"
+```
+
+#### Priority 2: Test cases (from `/shaping` → `## Test Cases`)
+
+Test cases that wire through `U` affordances (`Covers: R0, U3→N2`) are directly verifiable in the simulator:
+
+```
+From test cases:
+  T1: Given items exist, When user types "foo", Then matching items display (Covers: R0, U1→N1)
+  T3: Given no matches, When user types "zzz", Then empty state displays (Covers: R0, U1→N1)
+```
+
+**Convert each UI-wired test case into a checklist item:**
+```
 - [ ] T1: Given items exist, when user types "foo", matching items display
 - [ ] T3: Given no matches, empty state message displays
 ```
 
+**Skip test cases that only wire through `N` affordances** — those are unit/integration tests, not visual QA.
+
+#### Priority 3: Exec plan verification field
+
+If working from an exec plan without breadboard structure, use the phase's Verification text directly as checklist items.
+
+#### Priority 4: Standalone task (fallback)
+
+If no structured shaping output exists, derive checklist from the user's task description and the changed UI files. Keep it minimal — 1-3 items focused on "does the screen render correctly."
+
 ### Step 5: Execute verification
 
-For each checklist item, use the simulator skill to verify:
+**Choose the verification depth based on mode:**
+
+#### Single slice mode: Full + Smoke
+
+| Check type | Applies to | What to do |
+|---|---|---|
+| **Full check** | Current slice demos + test cases | Navigate, interact, screenshot, verify element state |
+| **Smoke check** | Prior completed slice demo statements | One screenshot per slice, verify core element is visible — no interaction |
+
+Example for V3 (current), with V1 and V2 already complete:
+```
+FULL (V3):
+  - [ ] Navigate to list screen
+  - [ ] Scroll down, verify more items load
+  - [ ] Screenshot after scroll: check count increased
+SMOKE (V2):
+  - [ ] Screenshot search screen: search input visible ✅
+SMOKE (V1):
+  - [ ] Screenshot main screen: data list renders ✅
+```
+
+#### `--all` mode last slice: Comprehensive
+
+Collect ALL demo statements and UI test cases from every slice. Walk through the complete user journey in one pass:
+
+```
+COMPREHENSIVE (V1→V3):
+  - [ ] V1: Main screen renders with real data
+  - [ ] V2: Type 'dharma', results filter live
+  - [ ] V2 T1: Given items exist, type "foo", matching items display
+  - [ ] V2 T3: Given no matches, empty state displays
+  - [ ] V3: Scroll down, more items load
+  - [ ] V3 T4: Navigate away and back, scroll position preserved
+```
+
+**Optimize the walk order** — group checks by screen/flow to minimize navigation. Don't navigate to screen A, then B, then back to A.
+
+#### For each checklist item:
 
 1. **Screenshot** the current state:
    - iOS: `/iphone-sim screenshot`
@@ -461,13 +650,16 @@ For each checklist item, use the simulator skill to verify:
 
 ```
 VISUAL QA REPORT:
+  Mode: single-slice | comprehensive (--all, final) | deferred (--all, intermediate)
   Platform: iOS | Android | Both
   Accessibility setup: ran / skipped (already done)
   Build: SUCCESS | FAILED (iteration N)
-  Demo checks: N/M passed
-    ✅ V1 demo: "User sees login screen" — screenshot: /tmp/sim_screenshot.png
-    ✅ T1: Search returns results — found 3 items via describe-all
-    ❌ T3: Empty state missing — no "No results" text found (WARN — proceeding)
+  Demo checks: N/M passed (F full, S smoke)
+    FULL  ✅ V3 demo: "Scroll down, more items load" — screenshot: /tmp/sim_screenshot.png
+    FULL  ✅ T1: Search returns results — found 3 items via describe-all
+    FULL  ❌ T3: Empty state missing — no "No results" text found (WARN — proceeding)
+    SMOKE ✅ V1: Main data list renders — screenshot: /tmp/sim_smoke_v1.png
+    SMOKE ✅ V2: Search input visible — screenshot: /tmp/sim_smoke_v2.png
   Iterations: N/2
   Status: PASSED | PASSED_WITH_WARNINGS | BLOCKED (build failure)
 ```
@@ -589,9 +781,10 @@ Checks: arch linters, tests, test coverage, style lint, coverage >= 80%
 Warnings: <count> items noted
 
 --- VISUAL QA (Phase 3.5) ---
-Platform: <iOS | Android | Both | Skipped (non-mobile project)>
-Build: <SUCCESS | FAILED>
-Demo checks: <N/M passed | Skipped>
+Platform: <iOS | Android | Both | N/A>
+Skip gate: <PASSED (all 3 gates) | SKIPPED at gate N: "reason">
+Build: <SUCCESS | FAILED | N/A>
+Demo checks: <N/M passed | N/A>
 Status: <PASSED | PASSED_WITH_WARNINGS | BLOCKED | SKIPPED>
 <If warnings: list failed checks>
 
