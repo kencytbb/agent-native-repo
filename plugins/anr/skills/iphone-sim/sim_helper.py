@@ -33,9 +33,30 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 import time
+
+
+def _find_idb() -> str:
+    """Find the idb executable, searching PATH and common install locations."""
+    path = shutil.which("idb")
+    if path:
+        return path
+    for candidate in [
+        os.path.expanduser("~/Library/Python/3.11/bin/idb"),
+        os.path.expanduser("~/Library/Python/3.12/bin/idb"),
+        os.path.expanduser("~/Library/Python/3.13/bin/idb"),
+        "/usr/local/bin/idb",
+        "/opt/homebrew/bin/idb",
+    ]:
+        if os.path.isfile(candidate):
+            return candidate
+    return "idb"  # fallback — let subprocess raise if not found
+
+
+IDB = _find_idb()
 
 # -- Device detection ----------------------------------------------------------
 
@@ -153,7 +174,7 @@ def boot(device_name=None):
     time.sleep(2)
 
     # Connect idb
-    subprocess.run(["idb", "connect", target_udid], capture_output=True, text=True)
+    subprocess.run([IDB, "connect", target_udid], capture_output=True, text=True)
 
     # Reset cache so next call picks up the booted device
     global _cached_device
@@ -473,7 +494,7 @@ def tap(dev_x, dev_y):
     """Tap using idb ui tap."""
     udid = get_booted_device()["udid"]
     result = subprocess.run(
-        ["idb", "ui", "tap", "--udid", udid, str(int(dev_x)), str(int(dev_y))],
+        [IDB, "ui", "tap", "--udid", udid, str(int(dev_x)), str(int(dev_y))],
         capture_output=True, text=True,
     )
     if result.returncode != 0:
@@ -487,7 +508,7 @@ def long_press(dev_x, dev_y, duration=2.0):
     udid = get_booted_device()["udid"]
     result = subprocess.run(
         [
-            "idb", "ui", "tap", "--udid", udid,
+            IDB, "ui", "tap", "--udid", udid,
             "--duration", str(duration),
             str(int(dev_x)), str(int(dev_y)),
         ],
