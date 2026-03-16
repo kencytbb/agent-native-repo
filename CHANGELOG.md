@@ -16,6 +16,31 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.4.0] - 2026-03-16
+
+### Added
+
+- **Bug Hunt skill** (`/anr:bug-hunt`) — adversarial bug finding using 3 isolated AI agents that challenge each other's conclusions for high-fidelity results
+  - **Hunter agent**: scans the codebase and reports all potential bugs, scored by severity (+1/+5/+10 for low/medium/critical)
+  - **Skeptic agent**: rigorously challenges each finding with a 2x penalty for wrongly dismissing real bugs, creating calibrated caution
+  - **Referee agent**: independently reads the code and makes final verdicts with symmetric scoring, producing a verified bug report
+  - Each agent runs in complete context isolation to prevent anchoring bias
+  - Supports scanning entire projects, specific directories, or individual files (`/anr:bug-hunt [path]`)
+  - Outputs a structured report: confirmed bugs table sorted by severity, low-confidence items for manual review, and dismissed bugs for transparency
+- **Phase B.5 — Folder reorganization** — after classification, the bootstrap script now physically moves flat service folders into their domain group folders for a uniform nested structure
+  - All services get moved, including single-service domains, for consistent layout
+  - Re-scans after moving so Phase C generates files with correct paths
+  - Works with both full bootstrap and `--scan-new` (new services are moved into their classified domain before nav files are updated)
+  - Respects `--dry-run` (prints what would move without touching disk)
+  - Skips moves where the target folder already exists
+
+### Changed
+
+- `_group_flat_services()` no longer falls back to flat "services" bucket when every group has a single service — enables uniform domain nesting even for 1:1 groups
+- `run()` inserts reorganization phase between classification (Phase B) and generation (Phase C), with automatic re-scan after moves
+
+---
+
 ## [1.3.0] - 2026-03-13
 
 ### Added

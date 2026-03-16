@@ -122,6 +122,62 @@ CODE-DERIVED TEST PLAN:
 
 **Output this plan BEFORE touching the emulator.** This is your test contract.
 
+## Phase 0.75: Requirements Cross-Check
+
+Compare what the CODE does vs what the SPEC says. This catches missing features, undocumented behavior, and things the emulator cannot verify.
+
+### Step 1: List spec requirements
+From shaping doc / exec plan / task description, list every expected behavior:
+```
+SPEC SAYS:
+  R0: User can enter transaction amount
+  R1: Fee is calculated and displayed
+  R2: Total = amount + fee
+  R3: Confirmation screen shows breakdown
+  R4: Push notification sent after completion
+```
+
+### Step 2: List code behaviors
+From Phase 0.5 code analysis, list every behavior found:
+```
+CODE DOES:
+  B0: Amount input with validation (min/max)
+  B1: calculateFee() with 4 branches (internal, <100, <1000, >=1000)
+  B2: total = amount + fee, displayed in TextView
+  B3: navigates to ConfirmationScreen with amount + fee
+  B4: calls notificationService.send() on success
+```
+
+### Step 3: Cross-check and flag mismatches
+
+| Spec | Code | Status | Action |
+|------|------|--------|--------|
+| R0: Enter amount | B0: Amount input | MATCH | Test in emulator |
+| R1: Fee displayed | B1: calculateFee() | MATCH | Test all branches in emulator |
+| R2: Total displayed | B2: total shown | MATCH | Test in emulator |
+| R3: Confirmation breakdown | B3: navigates with amount+fee | VERIFY | Does confirmation show breakdown or just total? |
+| R4: Push notification | B4: notificationService.send() | CANNOT VERIFY IN EMULATOR | Flag for integration test |
+| -- | B1: boundary at $100/$1000 | UNDOCUMENTED | Spec silent on tier thresholds -- test anyway, flag for spec update |
+
+### Step 4: Produce the cross-check verdict
+
+```
+REQUIREMENTS CROSS-CHECK:
+  Matched: N requirements have matching code (testable in emulator)
+  Gaps:
+    - R4: "Push notification" -> backend side-effect, CANNOT verify in emulator
+      -> Recommend: integration test or API-level verification
+    - R3: "Confirmation breakdown" -> code navigates but unclear if breakdown shows
+      -> Recommend: verify visually, flag if missing
+  Undocumented:
+    - Fee tier boundaries ($100, $1000) not in spec -> test anyway, suggest spec update
+
+  Emulator-testable: N of M requirements
+  Needs other testing: K requirements (listed above)
+```
+
+**Only proceed to emulator testing for requirements marked "testable in emulator."** For the rest, add them to the report as "REQUIRES INTEGRATION TEST" so nothing falls through the cracks silently.
+
 ## Test Depth Calibration
 
 Assess change complexity BEFORE testing:

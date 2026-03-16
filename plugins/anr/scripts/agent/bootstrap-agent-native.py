@@ -13,6 +13,7 @@ Usage:
 import argparse
 import json
 import os
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -491,8 +492,9 @@ def _group_flat_services(flat_services: dict[str, dict]) -> dict[str, dict]:
         group = core_to_group.get(core, core)
         groups.setdefault(group, {})[name] = flat_services[name]
 
-    # If grouping didn't reduce anything (1 group or 1 service per group), fall back
-    if len(groups) <= 1 or len(groups) == len(flat_services):
+    # Fall back only when all services collapse into a single group
+    # (i.e. the naming convention found no meaningful domain split)
+    if len(groups) <= 1:
         return {"services": flat_services}
 
     return groups
@@ -775,6 +777,59 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
         domains = {"root": {repo_path.name: scan_service(repo_path)}}
 
     return domains
+
+
+# ---------------------------------------------------------------------------
+# Phase B.5 — Reorganize (move flat services into domain folders)
+# ---------------------------------------------------------------------------
+
+def _identify_flat_services(domains: dict[str, dict], repo_path: Path) -> dict[str, dict[str, Path]]:
+    """Identify services that sit flat at repo root and need moving.
+
+    Returns {domain: {service_name: current_path}} for services whose
+    directory lives directly under repo_path (not already nested under
+    a domain folder).  Skips the "root" domain (single-project repos).
+    """
+    to_move: dict[str, dict[str, Path]] = {}
+    for domain, services in domains.items():
+        if domain == "root":
+            continue
+        for name in services:
+            svc_path = repo_path / name
+            # Only move if the service currently sits flat at repo root
+            if svc_path.is_dir() and svc_path.parent == repo_path:
+                to_move.setdefault(domain, {})[name] = svc_path
+    return to_move
+
+
+def reorganize_into_domains(
+    domains: dict[str, dict],
+    repo_path: Path,
+    dry_run: bool = False,
+) -> list[str]:
+    """Move flat service folders into their classified domain folders.
+
+    Returns a list of log messages describing what was (or would be) moved.
+    """
+    to_move = _identify_flat_services(domains, repo_path)
+    if not to_move:
+        return []
+
+    log: list[str] = []
+    for domain, services in sorted(to_move.items()):
+        domain_dir = repo_path / domain
+        for name, src_path in sorted(services.items()):
+            dst_path = domain_dir / name
+            if dst_path.exists():
+                log.append(f"SKIPPED {name} → {domain}/{name} (target already exists)")
+                continue
+            if dry_run:
+                log.append(f"WOULD MOVE {name}/ → {domain}/{name}/")
+            else:
+                domain_dir.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src_path), str(dst_path))
+                log.append(f"MOVED {name}/ → {domain}/{name}/")
+    return log
 
 
 # ---------------------------------------------------------------------------
@@ -1823,6 +1878,23 @@ def run(repo_path: Path, dry_run: bool = False, update: bool = False,
             for domain, services in new_services.items():
                 for name in services:
                     print(f"    + {domain}/{name}")
+
+    # Phase B.5: Reorganize — move flat services into domain folders
+    move_source = new_services if scan_new else domains
+    move_log = reorganize_into_domains(move_source, repo_path, dry_run)
+    if move_log:
+        print(f"\nPhase B.5: Reorganizing folders into domain groups ...")
+        for msg in move_log:
+            print(f"  {msg}")
+        results.extend(move_log)
+
+        if not dry_run:
+            # Re-scan so Phase C generates files with correct paths
+            print(f"\n  Re-scanning after reorganization ...")
+            domains = discover_services(repo_path)
+            if scan_new:
+                existing = _load_existing_manifest(repo_path)
+                new_services = _diff_services(domains, existing) if existing else domains
 
     # Phase C: Generate
     print(f"\nPhase C: Generating agent-native files ...")
