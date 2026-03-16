@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to the ANR (Agent-Native Repo) plugin are documented here.
+
+This project follows [Semantic Versioning](https://semver.org/). The version is tracked in `plugins/anr/.claude-plugin/plugin.json`.
+
+## How to upgrade
+
+Re-run the install command in Claude Code:
+
+```
+/plugin install anr
+```
+
+This pulls the latest version from the marketplace repository.
+
+---
+
+## [1.1.0] - 2026-03-13
+
+### Added
+
+- **Domain hints system** (`.domain-hints.yaml`) — configuration-driven domain classification that captures semantic boundaries naming convention alone can't infer (e.g. `bank-payment` → Funding, `activation` → Account)
+- Auto-generates a draft `.domain-hints.yaml` on first bootstrap run, with infrastructure keyword detection and compass.yml metadata enrichment
+- Dash-boundary matching for hint prefixes — prefix-agnostic, longest-prefix-wins, works across product lines
+- `_apply_domain_hints()`, `_load_domain_hints()`, `_scan_compass_metadata()`, `_auto_generate_domain_hints()`, `generate_domain_hints_file()`, `_classify_flat_services()` functions
+- 19 new tests covering domain hints loading, application, cross-prefix domains, infrastructure detection, compass.yml enrichment, and full investment repo simulation (80+ services, 7 domains)
+- Shaping skill: output directory convention and test case improvements
+
+### Changed
+
+- `discover_services()` now loads `.domain-hints.yaml` when present and uses it instead of naming convention heuristic
+- Bootstrap `run()` generates a domain hints draft when the file doesn't exist yet
+- SKILL.md updated with domain hints documentation for both plugin and project copies
+
+## [1.0.0] - 2026-03-10
+
+### Added
+
+- Initial release of ANR plugin
+- Bootstrap scanner: auto-generates AGENTS.md, ARCHITECTURE.md, CONTEXT.md, repo-manifest.yaml, GOLDEN_PRINCIPLES.md, QUALITY_SCORE.md
+- 17 structured workflows: ralph-wiggum-loop, tdd, shaping, breadboarding, self-review, agent-review, create-exec-plan, execute-plan-phase, garbage-collection, doc-gardening, boot-and-validate, commit-to-subrepo, query-logs, query-metrics, breadboard-reflection, planning-task
+- 3 enforcement hooks: shaping persistence, plan activation, review ordering
+- Naming convention grouping for flat monorepos (prefix detection, suffix discovery, hierarchical merging)
+- Nested domain detection, Maven/Gradle multi-module support, hybrid merge
+- 11 language / 9 framework detection
+- Portable bundle export (`--export-bundle`)
+- Skills sourcing priority: `--skills-from` > bundle > project > global > generated stubs
+- Marketplace installation via `/plugin marketplace add` + `/plugin install anr`

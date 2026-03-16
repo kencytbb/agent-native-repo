@@ -18,6 +18,16 @@ You should see: `Successfully added marketplace: agent-native-marketplace`
 /plugin install anr
 ```
 
+### Upgrading
+
+Re-run the install command to pull the latest version:
+
+```
+/plugin install anr
+```
+
+See [CHANGELOG.md](./CHANGELOG.md) for release history.
+
 ## Plugins
 
 | Plugin | Description |
