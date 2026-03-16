@@ -781,6 +781,56 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
 # Phase C — Generate
 # ---------------------------------------------------------------------------
 
+def _load_existing_manifest(repo_path: Path) -> dict[str, set[str]]:
+    """Load repo-manifest.yaml and return {domain: {service_name, ...}}.
+
+    Returns empty dict if the manifest doesn't exist or can't be parsed.
+    """
+    manifest_path = repo_path / "repo-manifest.yaml"
+    if not manifest_path.is_file():
+        return {}
+    try:
+        content = manifest_path.read_text(encoding="utf-8")
+        if yaml:
+            data = yaml.safe_load(content)
+        else:
+            data = json.loads(content)
+        if not data or "domains" not in data:
+            return {}
+        result = {}
+        for domain, services in data["domains"].items():
+            if isinstance(services, dict):
+                result[domain] = set(services.keys())
+        return result
+    except Exception:
+        return {}
+
+
+def _diff_services(
+    fresh_domains: dict[str, dict],
+    existing_manifest: dict[str, set[str]],
+) -> dict[str, dict]:
+    """Return only new services not present in the existing manifest.
+
+    A service is considered "new" if its name doesn't appear in ANY domain
+    of the existing manifest — this handles the case where the service was
+    previously unclassified but domain hints now place it correctly.
+
+    Returns {domain: {name: scan_result}} with only the new entries,
+    preserving the domain assignment from the fresh scan.
+    """
+    all_known = set()
+    for names in existing_manifest.values():
+        all_known.update(names)
+
+    new_domains: dict[str, dict] = {}
+    for domain, services in fresh_domains.items():
+        for name, info in services.items():
+            if name not in all_known:
+                new_domains.setdefault(domain, {})[name] = info
+    return new_domains
+
+
 def generate_repo_manifest(domains: dict, repo_path: Path) -> str:
     """Generate repo-manifest.yaml content."""
     total = sum(len(repos) for repos in domains.values())
@@ -1702,13 +1752,47 @@ def write_file(path: Path, content: str, dry_run: bool, update: bool) -> str:
 # Main orchestration
 # ---------------------------------------------------------------------------
 
-def run(repo_path: Path, dry_run: bool = False, update: bool = False, skills_from: Path | None = None) -> int:
+def _resolve_bootstrap_root(repo_path: Path) -> Path:
+    """Find the bootstrap root — where AGENTS.md and repo-manifest.yaml live.
+
+    When the user runs ``/anr:bootstrap`` without arguments (or from a
+    sub-directory), we walk up to find the repo root that contains the
+    agent-native files.  The search order is:
+
+    1. If ``repo_path`` itself contains ``repo-manifest.yaml`` → use it.
+    2. Walk up parent directories looking for ``repo-manifest.yaml``.
+    3. Walk up looking for a ``.git`` directory (repo root heuristic).
+    4. Fall back to ``repo_path`` (first-time bootstrap, nothing exists yet).
+    """
+    resolved = repo_path.resolve()
+
+    # 1. Check repo_path itself
+    if (resolved / "repo-manifest.yaml").is_file():
+        return resolved
+
+    # 2. Walk up looking for manifest
+    for parent in resolved.parents:
+        if (parent / "repo-manifest.yaml").is_file():
+            return parent
+
+    # 3. Walk up looking for .git
+    for parent in [resolved] + list(resolved.parents):
+        if (parent / ".git").exists():
+            return parent
+
+    # 4. Fallback
+    return resolved
+
+
+def run(repo_path: Path, dry_run: bool = False, update: bool = False,
+        scan_new: bool = False, skills_from: Path | None = None) -> int:
     """Run the full bootstrap pipeline."""
     if not repo_path.is_dir():
         print(f"ERROR: {repo_path} is not a directory", file=sys.stderr)
         return 1
 
-    repo_path = repo_path.resolve()
+    # Resolve to bootstrap root (where AGENTS.md / manifest live)
+    repo_path = _resolve_bootstrap_root(repo_path)
     results = []
 
     # Phase A + B: Scan and classify
@@ -1722,6 +1806,24 @@ def run(repo_path: Path, dry_run: bool = False, update: bool = False, skills_fro
     for domain, repos in domains.items():
         print(f"    {domain}: {', '.join(repos.keys())}")
 
+    # --scan-new: only process new services
+    new_services: dict[str, dict] = {}
+    if scan_new:
+        existing = _load_existing_manifest(repo_path)
+        if not existing:
+            print("\n  No existing repo-manifest.yaml found — running full bootstrap instead.")
+            scan_new = False
+        else:
+            new_services = _diff_services(domains, existing)
+            new_total = sum(len(s) for s in new_services.values())
+            if new_total == 0:
+                print("\n  No new services detected. Everything is up to date.")
+                return 0
+            print(f"\n  New services detected ({new_total}):")
+            for domain, services in new_services.items():
+                for name in services:
+                    print(f"    + {domain}/{name}")
+
     # Phase C: Generate
     print(f"\nPhase C: Generating agent-native files ...")
 
@@ -1734,23 +1836,29 @@ def run(repo_path: Path, dry_run: bool = False, update: bool = False, skills_fro
         )
         prefix = _find_common_prefix(all_svc_names)
         content = generate_domain_hints_file(domains, prefix, repo_path)
-        results.append(write_file(hints_path, content, dry_run, update))
+        results.append(write_file(hints_path, content, dry_run, update=True))
         print(f"  Generated {DOMAIN_HINTS_FILE} draft — edit it to refine domain groupings")
 
+    # Always regenerate nav files with full domain map (so new repos appear)
     # 1. repo-manifest.yaml
     content = generate_repo_manifest(domains, repo_path)
-    results.append(write_file(repo_path / "repo-manifest.yaml", content, dry_run, update))
+    results.append(write_file(repo_path / "repo-manifest.yaml", content, dry_run, update=False))
 
-    # 2. AGENTS.md
+    # 2. AGENTS.md — regenerate with full map but preserve human sections
     content = generate_agents_md(domains, repo_path)
     results.append(write_file(repo_path / "AGENTS.md", content, dry_run, update))
 
-    # 3. ARCHITECTURE.md
+    # 3. ARCHITECTURE.md — regenerate with full map but preserve human sections
     content = generate_architecture_md(domains, repo_path)
     results.append(write_file(repo_path / "ARCHITECTURE.md", content, dry_run, update))
 
     # 4. CONTEXT.md per service
-    for domain, repos in domains.items():
+    if scan_new:
+        # Only generate CONTEXT.md for NEW services
+        context_domains = new_services
+    else:
+        context_domains = domains
+    for domain, repos in context_domains.items():
         for name, info in repos.items():
             content = generate_context_md(domain, name, info, repo_path)
             # Determine service path
@@ -1760,54 +1868,85 @@ def run(repo_path: Path, dry_run: bool = False, update: bool = False, skills_fro
                 ctx_path = repo_path / domain / name / "CONTEXT.md"
             results.append(write_file(ctx_path, content, dry_run, update))
 
-    # 5. docs/GOLDEN_PRINCIPLES.md
-    content = generate_golden_principles(domains)
-    results.append(write_file(repo_path / "docs" / "GOLDEN_PRINCIPLES.md", content, dry_run, update))
-
-    # 6. docs/QUALITY_SCORE.md
-    content = generate_quality_score(domains)
-    results.append(write_file(repo_path / "docs" / "QUALITY_SCORE.md", content, dry_run, update))
-
-    # 7-N. Skills — copy from local source or generate stubs
-    detected_languages = set()
-    for repos in domains.values():
-        for info in repos.values():
-            lang = info.get("language", "unknown")
-            if lang != "unknown":
-                detected_languages.add(lang)
-
-    # Try to read skills from --skills-from source, then script's own repo, then generate
-    local_skills = discover_local_skills(skills_from)
-    generated_skills = generate_skills(detected_languages)
-
-    # Merge: local skills win, generated fill gaps
-    all_skill_names = sorted(set(list(local_skills.keys()) + list(generated_skills.keys())))
-
-    skill_source_local = 0
-    skill_source_generated = 0
-    for skill_name in all_skill_names:
-        skill_dir = repo_path / ".claude" / "skills" / skill_name
-        skill_path = skill_dir / "SKILL.md"
-        if update and skill_path.exists():
-            results.append(f"SKIPPED {skill_path} (already exists)")
-            continue
-        if skill_name in local_skills:
-            # Copy all files in the skill directory (SKILL.md + reference docs)
-            for filename, content in local_skills[skill_name].items():
-                file_path = skill_dir / filename
-                results.append(write_file(file_path, content, dry_run, update))
-            skill_source_local += 1
+    if scan_new:
+        # Skip golden principles, quality score, and skills unless new languages
+        existing_langs = set()
+        for dom, svcs in domains.items():
+            for name, info in svcs.items():
+                if name not in {n for s in new_services.values() for n in s}:
+                    lang = info.get("language", "unknown")
+                    if lang != "unknown":
+                        existing_langs.add(lang)
+        new_langs = set()
+        for svcs in new_services.values():
+            for info in svcs.values():
+                lang = info.get("language", "unknown")
+                if lang != "unknown":
+                    new_langs.add(lang)
+        truly_new_langs = new_langs - existing_langs
+        if truly_new_langs:
+            print(f"\n  New languages detected: {', '.join(sorted(truly_new_langs))}")
+            content = generate_golden_principles(domains)
+            results.append(write_file(repo_path / "docs" / "GOLDEN_PRINCIPLES.md", content, dry_run, update))
+            content = generate_quality_score(domains)
+            results.append(write_file(repo_path / "docs" / "QUALITY_SCORE.md", content, dry_run, update))
         else:
-            content = generated_skills.get(skill_name, "")
-            if content:
-                results.append(write_file(skill_path, content, dry_run, update))
-                skill_source_generated += 1
+            results.append(f"SKIPPED docs/GOLDEN_PRINCIPLES.md (no new languages)")
+            results.append(f"SKIPPED docs/QUALITY_SCORE.md (no new languages)")
+        results.append(f"SKIPPED skills (incremental scan)")
+    else:
+        # 5. docs/GOLDEN_PRINCIPLES.md
+        content = generate_golden_principles(domains)
+        results.append(write_file(repo_path / "docs" / "GOLDEN_PRINCIPLES.md", content, dry_run, update))
 
-    print(f"\n  Skills: {skill_source_local} from local, {skill_source_generated} generated")
+        # 6. docs/QUALITY_SCORE.md
+        content = generate_quality_score(domains)
+        results.append(write_file(repo_path / "docs" / "QUALITY_SCORE.md", content, dry_run, update))
+
+        # 7-N. Skills — copy from local source or generate stubs
+        detected_languages = set()
+        for repos in domains.values():
+            for info in repos.values():
+                lang = info.get("language", "unknown")
+                if lang != "unknown":
+                    detected_languages.add(lang)
+
+        # Try to read skills from --skills-from source, then script's own repo, then generate
+        local_skills = discover_local_skills(skills_from)
+        generated_skills = generate_skills(detected_languages)
+
+        # Merge: local skills win, generated fill gaps
+        all_skill_names = sorted(set(list(local_skills.keys()) + list(generated_skills.keys())))
+
+        skill_source_local = 0
+        skill_source_generated = 0
+        for skill_name in all_skill_names:
+            skill_dir = repo_path / ".claude" / "skills" / skill_name
+            skill_path = skill_dir / "SKILL.md"
+            if update and skill_path.exists():
+                results.append(f"SKIPPED {skill_path} (already exists)")
+                continue
+            if skill_name in local_skills:
+                # Copy all files in the skill directory (SKILL.md + reference docs)
+                for filename, content in local_skills[skill_name].items():
+                    file_path = skill_dir / filename
+                    results.append(write_file(file_path, content, dry_run, update))
+                skill_source_local += 1
+            else:
+                content = generated_skills.get(skill_name, "")
+                if content:
+                    results.append(write_file(skill_path, content, dry_run, update))
+                    skill_source_generated += 1
+
+        print(f"\n  Skills: {skill_source_local} from local, {skill_source_generated} generated")
 
     # Summary
     print(f"\n{'=' * 60}")
-    print("BOOTSTRAP SUMMARY")
+    if scan_new:
+        new_total = sum(len(s) for s in new_services.values())
+        print(f"INCREMENTAL SCAN SUMMARY — {new_total} new service(s)")
+    else:
+        print("BOOTSTRAP SUMMARY")
     print(f"{'=' * 60}")
     for r in results:
         print(f"  {r}")
@@ -1825,11 +1964,14 @@ def main():
     parser.add_argument("repo_path", type=Path, help="Path to the repository root")
     parser.add_argument("--dry-run", action="store_true", help="Preview without writing files")
     parser.add_argument("--update", action="store_true", help="Update mode: preserve human-edited sections")
+    parser.add_argument("--scan-new", action="store_true",
+                        help="Incremental scan: detect new services, classify into correct domains, update nav files")
     parser.add_argument("--skills-from", type=Path, default=None,
                         help="Copy skills from this repo's .claude/skills/ instead of generating stubs")
     args = parser.parse_args()
 
-    sys.exit(run(args.repo_path, dry_run=args.dry_run, update=args.update, skills_from=args.skills_from))
+    sys.exit(run(args.repo_path, dry_run=args.dry_run, update=args.update,
+                 scan_new=args.scan_new, skills_from=args.skills_from))
 
 
 if __name__ == "__main__":

@@ -16,6 +16,29 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.3.0] - 2026-03-13
+
+### Added
+
+- **Incremental scan** (`--scan-new`) — detect new sub-repos checked out into an existing workspace, classify them into the correct domain, and update nav files without re-bootstrapping everything
+  - Reads existing `repo-manifest.yaml` to determine known services
+  - Diffs fresh scan against manifest to identify new services only
+  - New services are classified into the correct domain using `.domain-hints.yaml` or naming conventions
+  - Regenerates `repo-manifest.yaml`, `AGENTS.md`, `ARCHITECTURE.md` with the full domain map
+  - Generates `CONTEXT.md` only for new services
+  - Skips skills, GOLDEN_PRINCIPLES.md, QUALITY_SCORE.md unless new languages are detected
+  - Falls back to full bootstrap if no existing manifest is found
+- **Auto-resolve bootstrap root** — running `/anr:bootstrap` from any subdirectory now walks up to find the workspace root (where `repo-manifest.yaml` or `.git` lives)
+- `_load_existing_manifest()`, `_diff_services()`, `_resolve_bootstrap_root()` functions
+- 15 new tests: manifest loading, service diffing, root resolution, and full integration tests for `--scan-new`
+
+### Changed
+
+- `run()` accepts new `scan_new` parameter; resolves repo path via `_resolve_bootstrap_root()` instead of bare `.resolve()`
+- Manifest is always overwritten (not subject to `--update` marker logic) to ensure new services appear immediately
+
+---
+
 ## [1.2.0] - 2026-03-13
 
 ### Added

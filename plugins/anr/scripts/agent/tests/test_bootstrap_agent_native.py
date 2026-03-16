@@ -917,3 +917,182 @@ class TestClassifyFlatServices:
         result = bootstrap._classify_flat_services(services, None)
         assert "account" in result or "account-sls" in result
         assert "alpaca-stream" in result
+
+
+# --- Incremental scan (--scan-new) ---
+
+class TestLoadExistingManifest:
+    """Test _load_existing_manifest."""
+
+    def test_returns_empty_when_no_manifest(self, tmp_path):
+        result = bootstrap._load_existing_manifest(tmp_path)
+        assert result == {}
+
+    def test_loads_yaml_manifest(self, tmp_path):
+        manifest = {
+            "domains": {
+                "backend": {"api-svc": {"language": "python"}, "auth-svc": {"language": "java"}},
+                "infra": {"vpc-module": {"language": "terraform"}},
+            }
+        }
+        if bootstrap.yaml:
+            content = bootstrap.yaml.dump(manifest)
+        else:
+            content = bootstrap.json.dumps(manifest)
+        (tmp_path / "repo-manifest.yaml").write_text(content)
+
+        result = bootstrap._load_existing_manifest(tmp_path)
+        assert result == {
+            "backend": {"api-svc", "auth-svc"},
+            "infra": {"vpc-module"},
+        }
+
+    def test_handles_corrupt_manifest(self, tmp_path):
+        (tmp_path / "repo-manifest.yaml").write_text("not: valid: yaml: [[[")
+        result = bootstrap._load_existing_manifest(tmp_path)
+        assert result == {}
+
+
+class TestDiffServices:
+    """Test _diff_services."""
+
+    def test_detects_new_service(self):
+        fresh = {
+            "backend": {
+                "api-svc": {"language": "python"},
+                "new-svc": {"language": "go"},
+            },
+            "infra": {"vpc-module": {"language": "terraform"}},
+        }
+        existing = {"backend": {"api-svc"}, "infra": {"vpc-module"}}
+
+        result = bootstrap._diff_services(fresh, existing)
+        assert "backend" in result
+        assert "new-svc" in result["backend"]
+        assert "api-svc" not in result.get("backend", {})
+        assert "infra" not in result
+
+    def test_detects_new_domain(self):
+        fresh = {
+            "backend": {"api-svc": {"language": "python"}},
+            "ml": {"recommender": {"language": "python"}},
+        }
+        existing = {"backend": {"api-svc"}}
+
+        result = bootstrap._diff_services(fresh, existing)
+        assert "ml" in result
+        assert "recommender" in result["ml"]
+        assert "backend" not in result
+
+    def test_empty_when_all_known(self):
+        fresh = {"backend": {"api-svc": {"language": "python"}}}
+        existing = {"backend": {"api-svc"}}
+        result = bootstrap._diff_services(fresh, existing)
+        assert result == {}
+
+    def test_service_moved_between_domains_not_flagged_as_new(self):
+        """If a service existed in domain A but now classified in domain B, it's not new."""
+        fresh = {"payments": {"auth-svc": {"language": "java"}}}
+        existing = {"backend": {"auth-svc"}}
+        result = bootstrap._diff_services(fresh, existing)
+        assert result == {}
+
+
+class TestResolveBootstrapRoot:
+    """Test _resolve_bootstrap_root."""
+
+    def test_finds_manifest_in_current_dir(self, tmp_path):
+        (tmp_path / "repo-manifest.yaml").write_text("domains: {}")
+        result = bootstrap._resolve_bootstrap_root(tmp_path)
+        assert result == tmp_path.resolve()
+
+    def test_walks_up_to_find_manifest(self, tmp_path):
+        (tmp_path / "repo-manifest.yaml").write_text("domains: {}")
+        subdir = tmp_path / "backend" / "api-svc"
+        subdir.mkdir(parents=True)
+        result = bootstrap._resolve_bootstrap_root(subdir)
+        assert result == tmp_path.resolve()
+
+    def test_falls_back_to_git_root(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        subdir = tmp_path / "some" / "deep" / "path"
+        subdir.mkdir(parents=True)
+        result = bootstrap._resolve_bootstrap_root(subdir)
+        assert result == tmp_path.resolve()
+
+    def test_falls_back_to_given_path(self, tmp_path):
+        subdir = tmp_path / "no-markers"
+        subdir.mkdir()
+        result = bootstrap._resolve_bootstrap_root(subdir)
+        assert result == subdir.resolve()
+
+
+class TestScanNewIntegration:
+    """Integration tests for --scan-new flag."""
+
+    def test_scan_new_detects_added_service(self, monorepo):
+        # First: full bootstrap
+        bootstrap.run(monorepo, dry_run=False, update=False)
+        assert (monorepo / "repo-manifest.yaml").is_file()
+        assert (monorepo / "backend" / "api-svc" / "CONTEXT.md").is_file()
+
+        # Add a new service
+        new_svc = monorepo / "backend" / "payment-svc"
+        new_svc.mkdir(parents=True)
+        (new_svc / "requirements.txt").write_text("stripe\n")
+        (new_svc / "app.py").write_text("import stripe\n")
+
+        # Run with --scan-new
+        rc = bootstrap.run(monorepo, dry_run=False, scan_new=True)
+        assert rc == 0
+
+        # New service should have CONTEXT.md
+        assert (new_svc / "CONTEXT.md").is_file()
+
+        # Manifest should include new service
+        manifest = (monorepo / "repo-manifest.yaml").read_text()
+        assert "payment-svc" in manifest
+
+    def test_scan_new_no_changes(self, monorepo):
+        # Full bootstrap, then scan-new with no changes
+        bootstrap.run(monorepo, dry_run=False, update=False)
+        rc = bootstrap.run(monorepo, dry_run=False, scan_new=True)
+        assert rc == 0
+
+    def test_scan_new_falls_back_without_manifest(self, monorepo):
+        # No manifest exists — should fall back to full bootstrap
+        rc = bootstrap.run(monorepo, dry_run=False, scan_new=True)
+        assert rc == 0
+        assert (monorepo / "repo-manifest.yaml").is_file()
+
+    def test_scan_new_classifies_into_correct_domain(self, tmp_path):
+        """New service added under a nested domain dir lands in that domain."""
+        # Set up: domain/service structure
+        be = tmp_path / "backend" / "api-svc"
+        be.mkdir(parents=True)
+        (be / "package.json").write_text('{"name": "api-svc"}')
+
+        fe = tmp_path / "frontend" / "web-app"
+        fe.mkdir(parents=True)
+        (fe / "package.json").write_text('{"name": "web-app"}')
+
+        # Full bootstrap
+        bootstrap.run(tmp_path, dry_run=False, update=False)
+
+        # Add new service under backend domain
+        new_svc = tmp_path / "backend" / "billing-svc"
+        new_svc.mkdir(parents=True)
+        (new_svc / "requirements.txt").write_text("stripe\n")
+
+        # Scan new
+        rc = bootstrap.run(tmp_path, dry_run=False, scan_new=True)
+        assert rc == 0
+
+        # Verify it landed in backend domain in the manifest
+        manifest_text = (tmp_path / "repo-manifest.yaml").read_text()
+        assert "billing-svc" in manifest_text
+
+        # CONTEXT.md generated in the right place
+        assert (new_svc / "CONTEXT.md").is_file()
+        ctx = (new_svc / "CONTEXT.md").read_text()
+        assert "backend" in ctx

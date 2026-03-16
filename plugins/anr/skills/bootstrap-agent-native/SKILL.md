@@ -27,6 +27,9 @@ python3 scripts/agent/bootstrap-agent-native.py <repo-path> --dry-run
 # Update mode (preserve human-edited sections)
 python3 scripts/agent/bootstrap-agent-native.py <repo-path> --update
 
+# Incremental scan (detect new repos, classify into correct domains, update nav files)
+python3 scripts/agent/bootstrap-agent-native.py <repo-path> --scan-new
+
 # Export bundle (snapshot skills + hooks for portability)
 python3 scripts/agent/bootstrap-agent-native.py --export-bundle
 
