@@ -16,6 +16,30 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.5.0] - 2026-03-17
+
+### Added
+
+- **Plugin acceptance test suite** — 175 regression tests across 3 layers ensuring plugin changes don't break existing behavior
+  - **Unit tests** (65 tests): hook scripts exercised via subprocess with controlled JSON stdin — review-enforcement (34), shaping-persistence (18), plan-activation (13)
+  - **Structural validation** (39 tests): plugin.json, hooks.json, SKILL.md frontmatter, command-to-skill mapping, reference link resolution, agent file integrity
+  - **Skill behavior simulation** (25 tests): TDD, self-review, agent-review, shaping, breadboarding, ralph-wiggum-loop, bootstrap, create-exec-plan — validates phases, references, tool allowlists
+  - **BDD feature tests** (46 scenarios): Gherkin `.feature` files with pytest-bdd step definitions covering full lifecycle workflows
+- **Test automation** — three levels of automatic test invocation
+  - `Makefile` with targets: `test`, `test-unit`, `test-bdd`, `test-hooks`, `test-quick`, `test-structure`, `test-report`, `install-test-deps`
+  - Git pre-commit hook (`pre-commit-test.sh`) — runs quick tests when plugin files are staged, blocks commit on failure
+  - Claude Code hook (`plugin-test-guard.sh`) — runs structural tests after Write/Edit to plugin source files
+- **HTML + JUnit XML test reports** — generated at `plugins/anr/tests/reports/`
+- **Missing command files** for `android-sim`, `android-sim-setup`, `iphone-sim`, `iphone-sim-setup` skills
+
+### Fixed
+
+- `commit-to-subrepo/SKILL.md` missing YAML frontmatter — added name, description, user-invocable, allowed-tools
+- `breadboard-reflection/SKILL.md` missing YAML frontmatter — added name, description, user-invocable, allowed-tools
+- `execute-plan-phase/SKILL.md` broken `./v1-plan.md` reference in example table — removed `./` prefix
+
+---
+
 ## [1.4.0] - 2026-03-16
 
 ### Added
