@@ -1,3 +1,13 @@
+---
+name: commit-to-subrepo
+description: "Commit to Sub-Repo — commit changes to the correct git scope (workspace or sub-repo)"
+user-invocable: true
+allowed-tools:
+  - Bash(git *)
+  - Bash(scripts/check-git-scope.sh *)
+  - Bash(scripts/multi-repo-apply.sh *)
+---
+
 # Commit to Sub-Repo
 
 Commit changes to the correct git scope (workspace or sub-repo) within growth-stack.

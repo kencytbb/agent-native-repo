@@ -1,3 +1,14 @@
+---
+name: breadboard-reflection
+description: "Breadboard Analysis — find design smells in a breadboard and fix them"
+user-invocable: true
+allowed-tools:
+  - Read
+  - Edit
+  - Grep
+  - Glob
+---
+
 # Breadboard Analysis
 
 Find design smells in a breadboard and fix them. Works on existing breadboards built with the `/breadboarding` skill.

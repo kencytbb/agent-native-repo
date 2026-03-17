@@ -34,6 +34,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/review-enforcement.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/plugin-test-guard.sh",
+            "timeout": 30
           }
         ]
       },
@@ -49,6 +54,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/review-enforcement.sh",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/plugin-test-guard.sh",
+            "timeout": 30
           }
         ]
       }
