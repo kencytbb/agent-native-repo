@@ -109,7 +109,7 @@ Detected by: presence of slice patterns. Look for ANY of these indicators:
 
 1. **Slices grid** (most common) — markdown table with cells like:
    ```
-   | **[V1: TITLE](./v1-plan.md)**<br>⏳ PENDING<br><br>• scope item 1<br>• scope item 2<br><br>*Demo: description* |
+   | **[V1: TITLE](v1-plan.md)**<br>⏳ PENDING<br><br>• scope item 1<br>• scope item 2<br><br>*Demo: description* |
    ```
    Parse: title from `**V1: TITLE**` or `**[V1: TITLE](...)**`, scope items from `• ` bullets, demo from `*Demo: ...*`, status from `✅`/`⏳`.
 
