@@ -16,6 +16,28 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.6.1] - 2026-03-18
+
+### Added
+
+- **`--latest-code` flag** for bootstrap skill (`/anr:bootstrap --latest-code`) — sync all repos to latest `master` before any work
+  - Auto-detects repo structure: monorepo (with sub-repos), single repo, flat repo
+  - Uses `repo-manifest.yaml` when available for accurate repo discovery (`own_git: true` entries)
+  - Falls back to `.git` directory scanning when no manifest exists
+  - Stashes uncommitted changes before switching branches (nothing is lost)
+  - Shows repo count upfront with `[N/M]` progress indicators
+  - Handles repos without remote origin gracefully (skips pull)
+  - Supports `--dry-run`, `--repo <path>` for single sub-repo sync
+- **`sync-latest.sh`** script (`scripts/sync-latest.sh`) — reusable shell script powering the `--latest-code` flag
+- **30 integration tests** (`tests/test_sync_latest.py`) — repo type detection, stash behavior, branch switching, monorepo sync, manifest discovery, dry-run, summary output, script properties
+- **6 BDD scenarios** (`tests/features/skill_sync_latest.feature`) — SKILL.md documentation, script existence
+
+### Changed
+
+- **Sequential Execution key principle** added to ralph-wiggum-loop — phases must execute in strict order (0 → 0.5 → 1 → ... → 8), never skip unless the phase itself defines a skip condition
+
+---
+
 ## [1.6.0] - 2026-03-18
 
 ### Added

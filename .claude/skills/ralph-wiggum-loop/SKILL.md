@@ -56,6 +56,10 @@ Phase 8: Handoff to Human
 Plan Update: Mark phase complete, move to completed/ if all done (skip if no plan)
 ```
 
+### Key Principle: Sequential Execution
+
+Execute phases in strict order (0 → 0.5 → 1 → 2 → 3 → 3.5 → 4 → 5 → 6 → 7 → 8). Never skip a phase unless the phase itself defines a skip condition (e.g., Phase 1 skips for net-new code, Phase 3.5 has skip gates). Phases without skip conditions are mandatory.
+
 ### Key Principle: Quality Gates Before Commits
 
 Most quality checks (lint, format, tests, coverage) work on **files**, not commits. Running them before committing produces a cleaner git history with no throwaway fix commits.
@@ -835,6 +839,76 @@ Route learnings using the compound learning promotion ladder:
 3. **Third+ occurrence** (pattern despite CLAUDE.md rule) → create a hookify rule or linter to enforce mechanically.
 
 If no learnings this session, explicitly note: "Retrospective: no new learnings."
+
+### Phase 7b: ANR Feedback Auto-Detect
+
+After the promotion ladder, auto-scan the session for ANR-specific issues. This step is fully automatic — no user interaction required. Most sessions produce no feedback.
+
+**Detection signals** (scan session history for these patterns):
+
+| Signal | Example | Type |
+|--------|---------|------|
+| User manually corrected skill output | Skill suggested sync test, user changed to async | `gap` |
+| Skill produced an error or exception | `/anr:bootstrap` crashed on SPM workspace | `bug` |
+| User overrode skill guidance ("skip that") | "Skip Phase 1" but skill didn't auto-detect | `bug` |
+| User manually did something skill should handle | User ran ruff instead of skill detecting it | `gap` |
+| Skill instructions were misunderstood by agent | Agent ran agent-review before self-review | `unclear` |
+
+**If no ANR issues detected**: skip silently. No output.
+
+**If ANR issues detected**: generate feedback content and write locally.
+
+**Feedback content format:**
+
+```markdown
+---
+type: <bug|gap|unclear>
+skill: <skill-name>
+project: <current project name>
+date: <YYYY-MM-DD>
+plugin-version: <from plugin.json>
+---
+
+## What happened
+<description of the issue>
+
+## Session evidence
+<specific actions/outputs from the session>
+
+## Expected
+<what the skill should have done>
+```
+
+**Submit feedback — two paths:**
+
+**Path A: Atlassian MCP available** (preferred)
+
+Check if `jira_create_issue` or equivalent Atlassian MCP tool is available. If yes:
+
+1. Create a Jira ticket:
+   ```
+   jira_create_issue(
+     project: "<configured ANR feedback project key>",
+     summary: "<skill>: <short slug>",
+     description: <feedback content>,
+     labels: ["anr-feedback"],
+     issue_type: "Task"
+   )
+   ```
+2. Output to user: `"ANR feedback submitted: ANR-<id>"`
+
+**Path B: No Atlassian MCP** (local fallback)
+
+1. Create `.anr/feedback/` directory if it doesn't exist
+2. Write to `.anr/feedback/<YYYY-MM-DD>-<skill>-<slug>.md`
+3. Ensure `.anr/feedback/` is in `.gitignore` (add if missing)
+4. Output to user:
+   ```
+   ANR feedback saved locally to .anr/feedback/<filename>
+
+   To submit automatically in future sessions, install Atlassian MCP:
+   claude mcp add --transport http atlassian https://mcp.atlassian.com/v1/mcp
+   ```
 
 ## Phase 8: Handoff
 
