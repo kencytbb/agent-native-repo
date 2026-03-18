@@ -7,6 +7,7 @@ allowed-tools:
   - Grep
   - Glob
   - Bash(python3 scripts/agent/bootstrap-agent-native.py *)
+  - Bash(scripts/sync-latest.sh *)
   - Bash(ls *)
   - Bash(cat *)
 ---
@@ -32,7 +33,76 @@ python3 scripts/agent/bootstrap-agent-native.py --export-bundle
 
 # Use skills from another repo
 python3 scripts/agent/bootstrap-agent-native.py <repo-path> --skills-from /path/to/source-repo
+
+# Sync to latest master before doing anything else
+/anr:bootstrap --latest-code
+/anr:bootstrap --latest-code --dry-run
 ```
+
+## `--latest-code` — Sync to Latest Master
+
+When `--latest-code` is provided, sync the current repo to latest `master` **before any other work**. Use this before running `/shaping`, `/ralph-wiggum-loop`, `/execute-plan-phase`, or any skill that reads code — so you're always working against the current truth.
+
+### What it does
+
+Runs `scripts/sync-latest.sh` which:
+
+1. **Detects repo structure** automatically:
+   - **Monorepo** (has `repo-manifest.yaml` or nested `.git` dirs) — syncs workspace root + all sub-repos
+   - **Single repo** (one `.git`, has `src/`/`lib/`/`app/`) — syncs the single repo
+   - **Flat repo** (one `.git`, no standard structure) — syncs the single repo
+
+2. **Saves uncommitted work** — stashes any uncommitted changes (including untracked files) so nothing is lost
+
+3. **Switches to `master`** in every repo/sub-repo
+
+4. **Pulls latest** from `origin master`
+
+5. **Reports status** — which repos synced, which had stashed changes, any failures
+
+### Options
+
+| Flag | Effect |
+|------|--------|
+| `--latest-code` | Run the sync (required to trigger this mode) |
+| `--dry-run` | Preview what would happen without making changes |
+| `--repo <path>` | Sync only a specific sub-repo (relative to workspace root) |
+
+### Examples
+
+```bash
+# Sync everything to latest master
+/anr:bootstrap --latest-code
+
+# Preview what would happen
+/anr:bootstrap --latest-code --dry-run
+
+# Sync only one sub-repo in a monorepo
+/anr:bootstrap --latest-code --repo backend-services/my-svc
+```
+
+### When to use
+
+| Before this skill... | Run `--latest-code` when... |
+|---|---|
+| `/shaping` | Starting a new shaping session — ensures you read current code |
+| `/ralph-wiggum-loop` | Starting implementation — ensures you build on latest master |
+| `/execute-plan-phase` | Resuming plan execution — ensures no drift since last session |
+| Any code reading | You suspect teammates merged to master since your last sync |
+
+### Implementation
+
+When `--latest-code` is detected in the arguments:
+
+1. Parse additional flags (`--dry-run`, `--repo`)
+2. Build the sync command:
+   ```bash
+   scripts/sync-latest.sh [--dry-run] [--repo <path>]
+   ```
+3. Run the sync script
+4. If sync fails, **stop and report** — do not proceed with stale code
+5. If sync succeeds and no other arguments are provided, report success and exit
+6. If sync succeeds and other arguments are provided (e.g., `--latest-code <repo-path>`), proceed with the bootstrap after sync
 
 ## What It Generates
 

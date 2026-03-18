@@ -2,3 +2,5 @@
 __pycache__/
 *.pyc
 .claude/settings.local.json
+plugins/anr/tests/reports/
+.anr/feedback/
