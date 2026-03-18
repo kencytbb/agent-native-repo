@@ -509,3 +509,590 @@ class TestDiscoverServicesFlat:
         all_names = {n for repos in domains.values() for n in repos}
         assert "api-svc" in all_names
         assert "my-lambda" in all_names
+
+
+# --- Domain Hints ---
+
+class TestDomainHints:
+    """Test domain hints loading, application, and generation."""
+
+    def test_load_hints_returns_none_when_missing(self, tmp_path):
+        assert bootstrap._load_domain_hints(tmp_path) is None
+
+    def test_load_hints_reads_yaml(self, tmp_path):
+        hints_content = """
+domains:
+  account:
+    prefixes: [account, activation, activity]
+    description: Account lifecycle
+  funding:
+    prefixes: [funding, bank-payment]
+    description: Payment processing
+"""
+        (tmp_path / ".domain-hints.yaml").write_text(hints_content)
+        hints = bootstrap._load_domain_hints(tmp_path)
+        assert hints is not None
+        assert "account" in hints
+        assert "funding" in hints
+        assert hints["account"]["prefixes"] == ["account", "activation", "activity"]
+        assert hints["funding"]["prefixes"] == ["funding", "bank-payment"]
+
+    def test_load_hints_invalid_yaml_returns_none(self, tmp_path):
+        (tmp_path / ".domain-hints.yaml").write_text("not: valid: yaml: [}")
+        assert bootstrap._load_domain_hints(tmp_path) is None
+
+    def test_load_hints_empty_domains_returns_none(self, tmp_path):
+        (tmp_path / ".domain-hints.yaml").write_text("domains:\n")
+        assert bootstrap._load_domain_hints(tmp_path) is None
+
+    def test_apply_hints_basic(self):
+        """Services classified by hint prefixes."""
+        services = {
+            "tc-mx-inv-account-sls": {"language": "python"},
+            "tc-mx-inv-activation-svc": {"language": "java"},
+            "tc-mx-inv-activity-svc": {"language": "java"},
+            "tc-mx-inv-funding-bff-sls": {"language": "python"},
+            "tc-mx-inv-bank-payment-sls": {"language": "python"},
+        }
+        hints = {
+            "account": {"prefixes": ["inv-account", "inv-activation", "inv-activity"]},
+            "funding": {"prefixes": ["inv-funding", "inv-bank-payment"]},
+        }
+        groups = bootstrap._apply_domain_hints(services, hints, "tc-mx-")
+        assert "account" in groups
+        assert "funding" in groups
+        assert len(groups["account"]) == 3
+        assert len(groups["funding"]) == 2
+
+    def test_apply_hints_longest_prefix_wins(self):
+        """More specific prefix takes precedence."""
+        services = {
+            "acme-alpaca-stream-svc": {"language": "java"},
+            "acme-alpaca-stream-proxy-svc": {"language": "docker"},
+            "acme-alpaca-trading-sls": {"language": "python"},
+        }
+        hints = {
+            "alpaca-stream": {"prefixes": ["alpaca-stream"]},
+            "alpaca-trading": {"prefixes": ["alpaca-trading"]},
+        }
+        groups = bootstrap._apply_domain_hints(services, hints, "acme-")
+        assert "alpaca-stream" in groups
+        assert "alpaca-trading" in groups
+        assert len(groups["alpaca-stream"]) == 2  # stream + stream-proxy
+        assert len(groups["alpaca-trading"]) == 1
+
+    def test_apply_hints_unclassified_bucket(self):
+        """Services not matching any hint go to 'unclassified'."""
+        services = {
+            "tc-mx-inv-account-sls": {"language": "python"},
+            "tc-mx-inv-mystery-svc": {"language": "java"},
+        }
+        hints = {
+            "account": {"prefixes": ["inv-account"]},
+        }
+        groups = bootstrap._apply_domain_hints(services, hints, "tc-mx-")
+        assert "account" in groups
+        assert "unclassified" in groups
+        assert "tc-mx-inv-mystery-svc" in groups["unclassified"]
+
+    def test_apply_hints_cross_prefix_domains(self):
+        """Foreign Exchange domain spans multiple unrelated prefixes."""
+        services = {
+            "tc-mx-foreign-exchange-sls": {"language": "python"},
+            "tc-mx-foreign-exchange-atp-sls": {"language": "python"},
+            "tc-mx-fx-report-gl-workflow-sls": {"language": "python"},
+            "tc-mx-fx-report-recon-workflow-sls": {"language": "python"},
+            "tc-mx-mambu-fx-egress-api": {"language": "python"},
+        }
+        hints = {
+            "foreign-exchange": {
+                "prefixes": ["foreign-exchange", "fx-report", "mambu-fx"],
+            },
+        }
+        groups = bootstrap._apply_domain_hints(services, hints, "tc-mx-")
+        assert "foreign-exchange" in groups
+        assert len(groups["foreign-exchange"]) == 5
+
+    def test_apply_hints_infra_domain(self):
+        """Shared/infra domain collects disparate infra services."""
+        services = {
+            "tc-mx-inv-common-sls": {"language": "python"},
+            "tc-mx-inv-appsync-sls": {"language": "python"},
+            "tc-mx-inv-cluster": {"language": "terraform"},
+            "tc-mx-inv-datadog-resources": {"language": "terraform"},
+        }
+        hints = {
+            "shared-infra": {
+                "prefixes": ["inv-common", "inv-appsync", "inv-cluster", "inv-datadog"],
+            },
+        }
+        groups = bootstrap._apply_domain_hints(services, hints, "tc-mx-")
+        assert "shared-infra" in groups
+        assert len(groups["shared-infra"]) == 4
+
+    def test_apply_hints_no_prefix(self):
+        """When no common prefix, stripped names equal full names."""
+        services = {
+            "auth-svc": {"language": "python"},
+            "payment-api": {"language": "java"},
+        }
+        hints = {
+            "auth": {"prefixes": ["auth"]},
+            "payment": {"prefixes": ["payment"]},
+        }
+        groups = bootstrap._apply_domain_hints(services, hints, "")
+        assert "auth" in groups
+        assert "payment" in groups
+
+
+class TestDomainHintsIntegration:
+    """Integration tests: discover_services with .domain-hints.yaml."""
+
+    def test_hints_override_naming_convention(self, tmp_path):
+        """With hints, naming convention is bypassed; hints drive classification."""
+        # Create services that would normally be separate groups
+        for name in [
+            "tc-mx-inv-account-sls",
+            "tc-mx-inv-activation-svc",
+            "tc-mx-inv-activity-svc",
+            "tc-mx-inv-funding-bff-sls",
+            "tc-mx-inv-bank-payment-sls",
+        ]:
+            d = tmp_path / name
+            d.mkdir()
+            (d / "requirements.txt").write_text("boto3\n")
+
+        # Write hints that merge account+activation+activity, funding+bank-payment
+        hints = """
+domains:
+  account:
+    prefixes: [inv-account, inv-activation, inv-activity]
+    description: Account lifecycle
+  funding:
+    prefixes: [inv-funding, inv-bank-payment]
+    description: Payment processing
+"""
+        (tmp_path / ".domain-hints.yaml").write_text(hints)
+
+        domains = bootstrap.discover_services(tmp_path)
+        assert "account" in domains, f"Got domains: {list(domains.keys())}"
+        assert "funding" in domains
+        assert len(domains["account"]) == 3
+        assert len(domains["funding"]) == 2
+
+    def test_full_investment_domain_map(self, tmp_path):
+        """Simulates the full investment repo domain map from the image."""
+        services = [
+            # Account domain
+            "tc-mx-inv-account-sls", "tc-mx-inv-account-sls-infra",
+            "tc-mx-inv-activation-svc", "tc-mx-inv-activation-infra",
+            "tc-mx-inv-activity-svc", "tc-mx-inv-activity-infra",
+            "tc-mx-inv-account-alpaca-workflow-sls",
+            "tc-mx-inv-account-dragonfi-workflow-sls",
+            "tc-mx-inv-aggregation-sls",
+            # Alpaca domain
+            "tc-mx-inv-alpaca-integrator-sls", "tc-mx-inv-alpaca-trading-sls",
+            "tc-mx-inv-alpaca-ops-svc", "tc-mx-inv-alpaca-stream-svc",
+            "tc-mx-inv-alpaca-stream-proxy-svc",
+            "tc-mx-inv-alpaca-integrator-sls-infra", "tc-mx-inv-alpaca-trading-sls-infra",
+            "tc-mx-inv-alpaca-ops-infra", "tc-mx-inv-alpaca-stream-infra",
+            "tc-mx-inv-alpaca-stream-proxy-cluster",
+            # DragonFi domain
+            "tc-mx-inv-dragonfi-integrator-sls", "tc-mx-inv-dragonfi-trading-sls",
+            "tc-mx-inv-dragonfi-egress-api", "tc-mx-inv-dragonfi-ingress-api",
+            "tc-mx-inv-dragonfi-funding-bff-sls",
+            "tc-mx-inv-dragonfi-funding-workflow-sls",
+            "tc-mx-inv-dragonfi-reporting-workflow-sls",
+            "tc-mx-inv-dragonfi-status-processor-sls",
+            "tc-mx-inv-dragonfi-integrator-sls-infra",
+            "tc-mx-inv-dragonfi-trading-sls-infra",
+            "tc-mx-inv-dragonfi-egress-whitelisted-api",
+            "tc-mx-inv-dragonfi-funding-bff-sls-infra",
+            "tc-mx-inv-dragonfi-funding-workflow-infra",
+            "tc-mx-inv-dragonfi-reporting-workflow-infra",
+            "tc-mx-inv-dragonfi-status-processor-sls-infra",
+            "tc-mx-inv-dragonfi-ingress-api-infra",
+            "tc-mx-inv-dragonfi-egress-api-infra",
+            "tc-mx-inv-dragonfi-egress-whitelisted-api-infra",
+            # Funding domain
+            "tc-mx-inv-funding-bff-sls", "tc-mx-inv-funding-workflow-sls",
+            "tc-mx-inv-funding-add-on-service-sls",
+            "tc-mx-inv-bank-payment-sls", "tc-mx-inv-bank-payment-integrator-sls",
+            "tc-mx-inv-funding-bff-sls-infra", "tc-mx-inv-funding-workflow-infra",
+            "tc-mx-inv-bank-payment-sls-infra",
+            # Market Data domain
+            "tc-mx-inv-market-svc", "tc-mx-inv-market-stream-svc",
+            "tc-mx-inv-market-infra", "tc-mx-inv-market-stream-infra",
+            # Foreign Exchange domain
+            "tc-mx-foreign-exchange-sls", "tc-mx-foreign-exchange-atp-sls",
+            "tc-mx-foreign-exchange-report-sls",
+            "tc-mx-fx-report-gl-workflow-sls", "tc-mx-fx-report-ida-workflow-sls",
+            "tc-mx-fx-report-mambu-workflow-sls", "tc-mx-fx-report-master-workflow-sls",
+            "tc-mx-fx-report-master-v2-workflow-sls", "tc-mx-fx-report-recon-workflow-sls",
+            "tc-mx-mambu-fx-egress-api", "tc-mx-mambu-fx-report-egress-api",
+            "tc-mx-foreign-exchange-sls-infra", "tc-mx-foreign-exchange-atp-sls-infra",
+            "tc-mx-foreign-exchange-report-sls-infra",
+            "tc-mx-foreign-exchange-rgp",
+            "tc-mx-fx-report-datadog-resources",
+            "tc-mx-mambu-fx-egress-api-infra",
+            # Shared/Infra domain
+            "tc-mx-inv-common-sls", "tc-mx-inv-common-infra",
+            "tc-mx-inv-appsync-sls", "tc-mx-inv-athena-appsync-sls",
+            "tc-mx-inv-cluster",
+            "tc-mx-inv-datadog-resources",
+            "tc-mx-inv-databricks-infra-ingestion",
+            "tc-mx-inv-databricks-jobs-ingestion",
+            "tc-mx-customer-data-sync-svc",
+            "tc-mx-inv-stream-proxy-cluster",
+        ]
+
+        for name in services:
+            d = tmp_path / name
+            d.mkdir()
+            if "sls" in name:
+                (d / "serverless.yml").write_text(f"service: {name}\n")
+            (d / "requirements.txt").write_text("boto3\n")
+
+        # Write domain hints matching the image's Domain Map
+        hints = """
+domains:
+  account:
+    prefixes: [inv-account, inv-activation, inv-activity, inv-aggregation]
+    description: Account lifecycle, activation, activity tracking
+  alpaca:
+    prefixes: [inv-alpaca]
+    description: Alpaca broker integration (trading, stream, ops)
+  dragonfi:
+    prefixes: [inv-dragonfi]
+    description: DragonFi broker integration (trading, funding, reporting, APIs)
+  funding:
+    prefixes: [inv-funding, inv-bank-payment]
+    description: Payment processing, funding BFF, workflows
+  market-data:
+    prefixes: [inv-market]
+    description: Market data streaming and proxying
+  foreign-exchange:
+    prefixes: [foreign-exchange, fx-report, mambu-fx]
+    description: FX core, ATP, reporting workflows, Mambu integration
+  shared-infra:
+    prefixes: [inv-common, inv-appsync, inv-athena, inv-cluster, inv-datadog, inv-databricks, inv-stream-proxy, customer-data-sync]
+    description: Common libs, AppSync, monitoring, data platform
+"""
+        (tmp_path / ".domain-hints.yaml").write_text(hints)
+
+        domains = bootstrap.discover_services(tmp_path)
+
+        # Verify 7 domains exactly
+        assert len(domains) == 7, f"Expected 7 domains, got {len(domains)}: {list(domains.keys())}"
+        assert "account" in domains
+        assert "alpaca" in domains
+        assert "dragonfi" in domains
+        assert "funding" in domains
+        assert "market-data" in domains
+        assert "foreign-exchange" in domains
+        assert "shared-infra" in domains
+
+        # Verify cross-prefix domains work
+        fx_names = set(domains["foreign-exchange"].keys())
+        assert any("foreign-exchange" in n for n in fx_names)
+        assert any("fx-report" in n for n in fx_names)
+        assert any("mambu-fx" in n for n in fx_names)
+
+        # Verify multi-prefix funding domain
+        funding_names = set(domains["funding"].keys())
+        assert any("funding" in n for n in funding_names)
+        assert any("bank-payment" in n for n in funding_names)
+
+        # Verify no services lost
+        total = sum(len(r) for r in domains.values())
+        assert total == len(services), f"Lost services: expected {len(services)}, got {total}"
+
+    def test_without_hints_still_works(self, tmp_path):
+        """Without hints file, naming convention grouping still functions."""
+        for name in [
+            "tc-mx-inv-account-sls",
+            "tc-mx-inv-account-sls-infra",
+            "tc-mx-inv-activation-svc",
+            "tc-mx-inv-activation-infra",
+            "tc-mx-inv-alpaca-stream-svc",
+            "tc-mx-inv-alpaca-stream-proxy-svc",
+            "tc-mx-inv-alpaca-trading-sls",
+            "tc-mx-inv-alpaca-trading-sls-infra",
+        ]:
+            d = tmp_path / name
+            d.mkdir()
+            (d / "requirements.txt").write_text("boto3\n")
+
+        # No .domain-hints.yaml — should fall back to naming convention
+        domains = bootstrap.discover_services(tmp_path)
+        total = sum(len(r) for r in domains.values())
+        assert total == 8
+        # Should have multiple groups (not one flat bucket)
+        assert len(domains) > 1
+
+
+class TestAutoGenerateDomainHints:
+    """Test automatic domain hints draft generation."""
+
+    def test_generates_hints_from_groups(self, tmp_path):
+        groups = {
+            "account": {"svc-a": {"language": "python"}},
+            "funding": {"svc-b": {"language": "python"}},
+            "common": {"svc-c": {"language": "python"}},
+        }
+        data = bootstrap._auto_generate_domain_hints(groups, "tc-mx-", tmp_path)
+        assert "domains" in data
+        domains = data["domains"]
+        # 'common' should be merged into shared-infra
+        assert "shared-infra" in domains
+        assert "common" in domains["shared-infra"]["prefixes"]
+        # 'account' and 'funding' stay as-is
+        assert "account" in domains
+        assert "funding" in domains
+
+    def test_infra_keywords_detected(self, tmp_path):
+        groups = {
+            "cluster": {"svc-a": {}},
+            "datadog": {"svc-b": {}},
+            "monitoring": {"svc-c": {}},
+            "api": {"svc-d": {}},
+        }
+        data = bootstrap._auto_generate_domain_hints(groups, "", tmp_path)
+        domains = data["domains"]
+        assert "shared-infra" in domains
+        infra_prefixes = domains["shared-infra"]["prefixes"]
+        assert "cluster" in infra_prefixes
+        assert "datadog" in infra_prefixes
+        assert "monitoring" in infra_prefixes
+        # 'api' is NOT infra
+        assert "api" in domains
+
+    def test_compass_metadata_enrichment(self, tmp_path):
+        svc_dir = tmp_path / "tc-mx-inv-account-sls"
+        svc_dir.mkdir()
+        (svc_dir / "compass.yml").write_text(
+            "domain: investment-account\ndescription: Account management service\n"
+        )
+        groups = {"account": {"tc-mx-inv-account-sls": {"language": "python"}}}
+        data = bootstrap._auto_generate_domain_hints(groups, "tc-mx-inv-", tmp_path)
+        domains = data["domains"]
+        assert domains["account"]["description"] == "Account management service"
+        assert domains["account"]["_metadata_domain"] == "investment-account"
+
+    def test_generate_domain_hints_file_content(self, tmp_path):
+        groups = {
+            "account": {"svc-a": {"language": "python"}},
+            "funding": {"svc-b": {"language": "python"}},
+        }
+        content = bootstrap.generate_domain_hints_file(groups, "tc-mx-", tmp_path)
+        assert ".domain-hints.yaml" in content
+        assert "account:" in content
+        assert "funding:" in content
+        assert "tc-mx-" in content  # prefix documented
+
+
+class TestClassifyFlatServices:
+    """Test _classify_flat_services dispatch."""
+
+    def test_uses_hints_when_available(self):
+        services = {
+            "tc-mx-inv-account-sls": {"language": "python"},
+            "tc-mx-inv-activation-svc": {"language": "java"},
+        }
+        hints = {
+            "account": {"prefixes": ["inv-account", "inv-activation"]},
+        }
+        result = bootstrap._classify_flat_services(services, hints)
+        assert "account" in result
+        assert len(result["account"]) == 2
+
+    def test_falls_back_to_naming_convention(self):
+        """Without hints, naming convention groups services (needs enough variety)."""
+        services = {
+            "tc-mx-inv-account-sls": {"language": "python"},
+            "tc-mx-inv-account-sls-infra": {"language": "terraform"},
+            "tc-mx-inv-alpaca-stream-svc": {"language": "java"},
+            "tc-mx-inv-alpaca-stream-proxy-svc": {"language": "docker"},
+        }
+        result = bootstrap._classify_flat_services(services, None)
+        assert "account" in result or "account-sls" in result
+        assert "alpaca-stream" in result
+
+
+# --- Incremental scan (--scan-new) ---
+
+class TestLoadExistingManifest:
+    """Test _load_existing_manifest."""
+
+    def test_returns_empty_when_no_manifest(self, tmp_path):
+        result = bootstrap._load_existing_manifest(tmp_path)
+        assert result == {}
+
+    def test_loads_yaml_manifest(self, tmp_path):
+        manifest = {
+            "domains": {
+                "backend": {"api-svc": {"language": "python"}, "auth-svc": {"language": "java"}},
+                "infra": {"vpc-module": {"language": "terraform"}},
+            }
+        }
+        if bootstrap.yaml:
+            content = bootstrap.yaml.dump(manifest)
+        else:
+            content = bootstrap.json.dumps(manifest)
+        (tmp_path / "repo-manifest.yaml").write_text(content)
+
+        result = bootstrap._load_existing_manifest(tmp_path)
+        assert result == {
+            "backend": {"api-svc", "auth-svc"},
+            "infra": {"vpc-module"},
+        }
+
+    def test_handles_corrupt_manifest(self, tmp_path):
+        (tmp_path / "repo-manifest.yaml").write_text("not: valid: yaml: [[[")
+        result = bootstrap._load_existing_manifest(tmp_path)
+        assert result == {}
+
+
+class TestDiffServices:
+    """Test _diff_services."""
+
+    def test_detects_new_service(self):
+        fresh = {
+            "backend": {
+                "api-svc": {"language": "python"},
+                "new-svc": {"language": "go"},
+            },
+            "infra": {"vpc-module": {"language": "terraform"}},
+        }
+        existing = {"backend": {"api-svc"}, "infra": {"vpc-module"}}
+
+        result = bootstrap._diff_services(fresh, existing)
+        assert "backend" in result
+        assert "new-svc" in result["backend"]
+        assert "api-svc" not in result.get("backend", {})
+        assert "infra" not in result
+
+    def test_detects_new_domain(self):
+        fresh = {
+            "backend": {"api-svc": {"language": "python"}},
+            "ml": {"recommender": {"language": "python"}},
+        }
+        existing = {"backend": {"api-svc"}}
+
+        result = bootstrap._diff_services(fresh, existing)
+        assert "ml" in result
+        assert "recommender" in result["ml"]
+        assert "backend" not in result
+
+    def test_empty_when_all_known(self):
+        fresh = {"backend": {"api-svc": {"language": "python"}}}
+        existing = {"backend": {"api-svc"}}
+        result = bootstrap._diff_services(fresh, existing)
+        assert result == {}
+
+    def test_service_moved_between_domains_not_flagged_as_new(self):
+        """If a service existed in domain A but now classified in domain B, it's not new."""
+        fresh = {"payments": {"auth-svc": {"language": "java"}}}
+        existing = {"backend": {"auth-svc"}}
+        result = bootstrap._diff_services(fresh, existing)
+        assert result == {}
+
+
+class TestResolveBootstrapRoot:
+    """Test _resolve_bootstrap_root."""
+
+    def test_finds_manifest_in_current_dir(self, tmp_path):
+        (tmp_path / "repo-manifest.yaml").write_text("domains: {}")
+        result = bootstrap._resolve_bootstrap_root(tmp_path)
+        assert result == tmp_path.resolve()
+
+    def test_walks_up_to_find_manifest(self, tmp_path):
+        (tmp_path / "repo-manifest.yaml").write_text("domains: {}")
+        subdir = tmp_path / "backend" / "api-svc"
+        subdir.mkdir(parents=True)
+        result = bootstrap._resolve_bootstrap_root(subdir)
+        assert result == tmp_path.resolve()
+
+    def test_falls_back_to_git_root(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        subdir = tmp_path / "some" / "deep" / "path"
+        subdir.mkdir(parents=True)
+        result = bootstrap._resolve_bootstrap_root(subdir)
+        assert result == tmp_path.resolve()
+
+    def test_falls_back_to_given_path(self, tmp_path):
+        subdir = tmp_path / "no-markers"
+        subdir.mkdir()
+        result = bootstrap._resolve_bootstrap_root(subdir)
+        assert result == subdir.resolve()
+
+
+class TestScanNewIntegration:
+    """Integration tests for --scan-new flag."""
+
+    def test_scan_new_detects_added_service(self, monorepo):
+        # First: full bootstrap
+        bootstrap.run(monorepo, dry_run=False, update=False)
+        assert (monorepo / "repo-manifest.yaml").is_file()
+        assert (monorepo / "backend" / "api-svc" / "CONTEXT.md").is_file()
+
+        # Add a new service
+        new_svc = monorepo / "backend" / "payment-svc"
+        new_svc.mkdir(parents=True)
+        (new_svc / "requirements.txt").write_text("stripe\n")
+        (new_svc / "app.py").write_text("import stripe\n")
+
+        # Run with --scan-new
+        rc = bootstrap.run(monorepo, dry_run=False, scan_new=True)
+        assert rc == 0
+
+        # New service should have CONTEXT.md
+        assert (new_svc / "CONTEXT.md").is_file()
+
+        # Manifest should include new service
+        manifest = (monorepo / "repo-manifest.yaml").read_text()
+        assert "payment-svc" in manifest
+
+    def test_scan_new_no_changes(self, monorepo):
+        # Full bootstrap, then scan-new with no changes
+        bootstrap.run(monorepo, dry_run=False, update=False)
+        rc = bootstrap.run(monorepo, dry_run=False, scan_new=True)
+        assert rc == 0
+
+    def test_scan_new_falls_back_without_manifest(self, monorepo):
+        # No manifest exists — should fall back to full bootstrap
+        rc = bootstrap.run(monorepo, dry_run=False, scan_new=True)
+        assert rc == 0
+        assert (monorepo / "repo-manifest.yaml").is_file()
+
+    def test_scan_new_classifies_into_correct_domain(self, tmp_path):
+        """New service added under a nested domain dir lands in that domain."""
+        # Set up: domain/service structure
+        be = tmp_path / "backend" / "api-svc"
+        be.mkdir(parents=True)
+        (be / "package.json").write_text('{"name": "api-svc"}')
+
+        fe = tmp_path / "frontend" / "web-app"
+        fe.mkdir(parents=True)
+        (fe / "package.json").write_text('{"name": "web-app"}')
+
+        # Full bootstrap
+        bootstrap.run(tmp_path, dry_run=False, update=False)
+
+        # Add new service under backend domain
+        new_svc = tmp_path / "backend" / "billing-svc"
+        new_svc.mkdir(parents=True)
+        (new_svc / "requirements.txt").write_text("stripe\n")
+
+        # Scan new
+        rc = bootstrap.run(tmp_path, dry_run=False, scan_new=True)
+        assert rc == 0
+
+        # Verify it landed in backend domain in the manifest
+        manifest_text = (tmp_path / "repo-manifest.yaml").read_text()
+        assert "billing-svc" in manifest_text
+
+        # CONTEXT.md generated in the right place
+        assert (new_svc / "CONTEXT.md").is_file()
+        ctx = (new_svc / "CONTEXT.md").read_text()
+        assert "backend" in ctx

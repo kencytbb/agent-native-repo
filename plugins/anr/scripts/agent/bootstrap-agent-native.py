@@ -13,6 +13,7 @@ Usage:
 import argparse
 import json
 import os
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -64,6 +65,15 @@ TOKEN_BUDGETS = {
     "repo-manifest.yaml": 400,
     "CONTEXT.md": 160,
 }
+
+DOMAIN_HINTS_FILE = ".domain-hints.yaml"
+
+# Keywords that signal a service is infrastructure/shared (not a business domain)
+INFRA_KEYWORDS = frozenset({
+    "common", "shared", "infra", "cluster", "monitoring", "datadog",
+    "platform", "appsync", "athena", "databricks", "gateway",
+    "resources", "observability", "logging", "telemetry",
+})
 
 
 # ---------------------------------------------------------------------------
@@ -482,16 +492,220 @@ def _group_flat_services(flat_services: dict[str, dict]) -> dict[str, dict]:
         group = core_to_group.get(core, core)
         groups.setdefault(group, {})[name] = flat_services[name]
 
-    # If grouping didn't reduce anything (1 group or 1 service per group), fall back
-    if len(groups) <= 1 or len(groups) == len(flat_services):
+    # Fall back only when all services collapse into a single group
+    # (i.e. the naming convention found no meaningful domain split)
+    if len(groups) <= 1:
         return {"services": flat_services}
 
     return groups
 
 
+# ---------------------------------------------------------------------------
+# Phase B.2 — Domain Hints (configuration-driven classification)
+# ---------------------------------------------------------------------------
+
+def _load_domain_hints(repo_path: Path) -> dict | None:
+    """Load domain classification hints from .domain-hints.yaml.
+
+    Returns dict mapping domain name -> {"prefixes": [...], "description": "..."}
+    or None if no hints file exists.
+    """
+    hints_path = repo_path / DOMAIN_HINTS_FILE
+    if not hints_path.is_file():
+        return None
+    try:
+        content = hints_path.read_text(encoding="utf-8")
+        if yaml:
+            data = yaml.safe_load(content)
+        else:
+            data = json.loads(content)
+        domains = data.get("domains") if data else None
+        if not domains or not isinstance(domains, dict):
+            return None
+        return domains
+    except Exception:
+        return None
+
+
+def _apply_domain_hints(
+    flat_services: dict[str, dict],
+    hints: dict,
+    prefix: str,
+) -> dict[str, dict[str, dict]]:
+    """Classify flat services into domains using the hints file.
+
+    Matching is **prefix-agnostic**: for each service name we check whether any
+    hint prefix appears as a contiguous segment sequence at a dash boundary.
+    We wrap both name and prefix in dashes so ``-<hint>-`` in ``-<name>-``
+    guarantees a clean boundary match.
+
+    Hint prefixes are tried longest-first so more specific prefixes win
+    (e.g. ``alpaca-stream`` beats ``alpaca`` for ``inv-alpaca-stream-svc``).
+    """
+    groups: dict[str, dict[str, dict]] = {}
+    unclassified: dict[str, dict] = {}
+
+    # Build a flat lookup: (hint_prefix, domain_name) sorted longest-first
+    lookup: list[tuple[str, str]] = []
+    for domain_name, conf in hints.items():
+        for p in conf.get("prefixes", []):
+            lookup.append((p, domain_name))
+    lookup.sort(key=lambda t: -len(t[0]))
+
+    for name, info in flat_services.items():
+        norm_name = f"-{name}-"
+        matched_domain = None
+        for hint_prefix, domain_name in lookup:
+            pattern = f"-{hint_prefix}-"
+            if pattern in norm_name:
+                matched_domain = domain_name
+                break
+
+        if matched_domain:
+            groups.setdefault(matched_domain, {})[name] = info
+        else:
+            unclassified[name] = info
+
+    if unclassified:
+        groups["unclassified"] = unclassified
+
+    return groups
+
+
+def _scan_compass_metadata(service_path: Path) -> dict:
+    """Read compass.yml for domain/team metadata if present."""
+    for name in ("compass.yml", "compass.yaml"):
+        compass = service_path / name
+        if compass.is_file():
+            try:
+                content = compass.read_text(encoding="utf-8", errors="ignore")
+                if yaml:
+                    data = yaml.safe_load(content) or {}
+                    return {
+                        "domain": data.get("domain", data.get("team", "")),
+                        "description": data.get("description", ""),
+                    }
+            except Exception:
+                pass
+    return {}
+
+
+def _auto_generate_domain_hints(
+    groups: dict[str, dict[str, dict]],
+    prefix: str,
+    repo_path: Path,
+) -> dict:
+    """Build a domain hints draft from auto-detected fine-grained groups.
+
+    Enriches with compass.yml metadata when available and merges
+    infrastructure-related groups into a single ``shared-infra`` domain.
+    """
+    hints: dict[str, dict] = {}
+    infra_groups: list[str] = []
+
+    for group_name, services in groups.items():
+        # Detect infrastructure by keyword match
+        parts = set(group_name.split("-"))
+        is_infra = bool(parts & INFRA_KEYWORDS)
+
+        # Try compass.yml of first service for description
+        description = ""
+        domain_from_meta = ""
+        for svc_name in services:
+            svc_path = repo_path / svc_name
+            if svc_path.is_dir():
+                meta = _scan_compass_metadata(svc_path)
+                if meta.get("description"):
+                    description = meta["description"]
+                if meta.get("domain"):
+                    domain_from_meta = meta["domain"]
+                break
+
+        if is_infra:
+            infra_groups.append(group_name)
+        else:
+            entry: dict = {
+                "prefixes": [group_name],
+                "description": description or f"TODO: describe {group_name} domain",
+            }
+            if domain_from_meta:
+                entry["_metadata_domain"] = domain_from_meta
+            hints[group_name] = entry
+
+    # Merge all infra groups into one domain
+    if infra_groups:
+        hints["shared-infra"] = {
+            "prefixes": sorted(infra_groups),
+            "description": "Shared infrastructure, common libraries, monitoring",
+        }
+
+    return {"domains": hints}
+
+
+def generate_domain_hints_file(
+    groups: dict[str, dict[str, dict]],
+    prefix: str,
+    repo_path: Path,
+) -> str:
+    """Generate .domain-hints.yaml content as a human-editable draft."""
+    data = _auto_generate_domain_hints(groups, prefix, repo_path)
+
+    lines = [
+        "# .domain-hints.yaml — Domain classification for bootstrap-agent-native",
+        "# Auto-generated draft. Edit to refine domain groupings.",
+        "#",
+        "# Each domain maps a business capability to one or more service prefixes.",
+        "# Prefixes are matched against service names after stripping the common prefix.",
+        "#",
+        "# To merge multiple fine-grained groups into one domain, list all their",
+        "# prefixes under a single domain key. For example:",
+        "#   funding:",
+        "#     prefixes: [funding, bank-payment]",
+        "#     description: Payment processing and funding workflows",
+        "#",
+        f"# Common prefix: '{prefix}'",
+        "",
+        "domains:",
+    ]
+
+    for domain_name, conf in data.get("domains", {}).items():
+        prefixes = conf.get("prefixes", [])
+        desc = conf.get("description", "")
+        lines.append(f"  {domain_name}:")
+        lines.append(f"    prefixes: [{', '.join(prefixes)}]")
+        lines.append(f'    description: "{desc}"')
+        if conf.get("_metadata_domain"):
+            lines.append(f"    # compass.yml domain: {conf['_metadata_domain']}")
+        lines.append("")
+
+    return "\n".join(lines) + "\n"
+
+
+def _classify_flat_services(
+    flat_services: dict[str, dict],
+    hints: dict | None,
+) -> dict[str, dict[str, dict]]:
+    """Classify flat services: use domain hints if available, else naming convention."""
+    if not flat_services:
+        return {}
+    names = sorted(flat_services.keys())
+    prefix = _find_common_prefix(names)
+    if hints and prefix:
+        return _apply_domain_hints(flat_services, hints, prefix)
+    return _group_flat_services(flat_services)
+
+
 def discover_services(repo_path: Path) -> dict[str, dict]:
-    """Discover all services in a repo. Returns {domain: {name: scan_result}}."""
+    """Discover all services in a repo. Returns {domain: {name: scan_result}}.
+
+    If a ``.domain-hints.yaml`` file exists at the repo root, it drives the
+    domain classification for flat services instead of the naming-convention
+    heuristic.  This gives stable, semantically correct domains across runs.
+    """
     domains = {}
+
+    # Load domain hints (configuration-driven classification)
+    hints = _load_domain_hints(repo_path)
 
     # Check if this is a monorepo (has subdirs that are themselves services)
     top_level_dirs = sorted(
@@ -509,7 +723,7 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
             if mod_path.is_dir():
                 child_services[mod_name] = scan_service(mod_path)
         if child_services:
-            return _group_flat_services(child_services)
+            return _classify_flat_services(child_services, hints)
 
     # --- Strategy 1: Nested domains (repo/domain/service/) ---
     monorepo_domains = {}
@@ -545,7 +759,7 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
     if monorepo_domains and flat_services:
         # Merge: domain-grouped services + smart-grouped flat services
         domains = dict(monorepo_domains)
-        grouped_flat = _group_flat_services(flat_services)
+        grouped_flat = _classify_flat_services(flat_services, hints)
         for group_name, group_services in grouped_flat.items():
             if group_name in domains:
                 # Merge into existing domain
@@ -555,7 +769,7 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
     elif monorepo_domains:
         domains = monorepo_domains
     elif flat_services:
-        domains = _group_flat_services(flat_services)
+        domains = _classify_flat_services(flat_services, hints)
     elif is_service_dir(repo_path):
         domains = {"root": {repo_path.name: scan_service(repo_path)}}
     else:
@@ -566,8 +780,111 @@ def discover_services(repo_path: Path) -> dict[str, dict]:
 
 
 # ---------------------------------------------------------------------------
+# Phase B.5 — Reorganize (move flat services into domain folders)
+# ---------------------------------------------------------------------------
+
+def _identify_flat_services(domains: dict[str, dict], repo_path: Path) -> dict[str, dict[str, Path]]:
+    """Identify services that sit flat at repo root and need moving.
+
+    Returns {domain: {service_name: current_path}} for services whose
+    directory lives directly under repo_path (not already nested under
+    a domain folder).  Skips the "root" domain (single-project repos).
+    """
+    to_move: dict[str, dict[str, Path]] = {}
+    for domain, services in domains.items():
+        if domain == "root":
+            continue
+        for name in services:
+            svc_path = repo_path / name
+            # Only move if the service currently sits flat at repo root
+            if svc_path.is_dir() and svc_path.parent == repo_path:
+                to_move.setdefault(domain, {})[name] = svc_path
+    return to_move
+
+
+def reorganize_into_domains(
+    domains: dict[str, dict],
+    repo_path: Path,
+    dry_run: bool = False,
+) -> list[str]:
+    """Move flat service folders into their classified domain folders.
+
+    Returns a list of log messages describing what was (or would be) moved.
+    """
+    to_move = _identify_flat_services(domains, repo_path)
+    if not to_move:
+        return []
+
+    log: list[str] = []
+    for domain, services in sorted(to_move.items()):
+        domain_dir = repo_path / domain
+        for name, src_path in sorted(services.items()):
+            dst_path = domain_dir / name
+            if dst_path.exists():
+                log.append(f"SKIPPED {name} → {domain}/{name} (target already exists)")
+                continue
+            if dry_run:
+                log.append(f"WOULD MOVE {name}/ → {domain}/{name}/")
+            else:
+                domain_dir.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(src_path), str(dst_path))
+                log.append(f"MOVED {name}/ → {domain}/{name}/")
+    return log
+
+
+# ---------------------------------------------------------------------------
 # Phase C — Generate
 # ---------------------------------------------------------------------------
+
+def _load_existing_manifest(repo_path: Path) -> dict[str, set[str]]:
+    """Load repo-manifest.yaml and return {domain: {service_name, ...}}.
+
+    Returns empty dict if the manifest doesn't exist or can't be parsed.
+    """
+    manifest_path = repo_path / "repo-manifest.yaml"
+    if not manifest_path.is_file():
+        return {}
+    try:
+        content = manifest_path.read_text(encoding="utf-8")
+        if yaml:
+            data = yaml.safe_load(content)
+        else:
+            data = json.loads(content)
+        if not data or "domains" not in data:
+            return {}
+        result = {}
+        for domain, services in data["domains"].items():
+            if isinstance(services, dict):
+                result[domain] = set(services.keys())
+        return result
+    except Exception:
+        return {}
+
+
+def _diff_services(
+    fresh_domains: dict[str, dict],
+    existing_manifest: dict[str, set[str]],
+) -> dict[str, dict]:
+    """Return only new services not present in the existing manifest.
+
+    A service is considered "new" if its name doesn't appear in ANY domain
+    of the existing manifest — this handles the case where the service was
+    previously unclassified but domain hints now place it correctly.
+
+    Returns {domain: {name: scan_result}} with only the new entries,
+    preserving the domain assignment from the fresh scan.
+    """
+    all_known = set()
+    for names in existing_manifest.values():
+        all_known.update(names)
+
+    new_domains: dict[str, dict] = {}
+    for domain, services in fresh_domains.items():
+        for name, info in services.items():
+            if name not in all_known:
+                new_domains.setdefault(domain, {})[name] = info
+    return new_domains
+
 
 def generate_repo_manifest(domains: dict, repo_path: Path) -> str:
     """Generate repo-manifest.yaml content."""
@@ -1490,13 +1807,47 @@ def write_file(path: Path, content: str, dry_run: bool, update: bool) -> str:
 # Main orchestration
 # ---------------------------------------------------------------------------
 
-def run(repo_path: Path, dry_run: bool = False, update: bool = False, skills_from: Path | None = None) -> int:
+def _resolve_bootstrap_root(repo_path: Path) -> Path:
+    """Find the bootstrap root — where AGENTS.md and repo-manifest.yaml live.
+
+    When the user runs ``/anr:bootstrap`` without arguments (or from a
+    sub-directory), we walk up to find the repo root that contains the
+    agent-native files.  The search order is:
+
+    1. If ``repo_path`` itself contains ``repo-manifest.yaml`` → use it.
+    2. Walk up parent directories looking for ``repo-manifest.yaml``.
+    3. Walk up looking for a ``.git`` directory (repo root heuristic).
+    4. Fall back to ``repo_path`` (first-time bootstrap, nothing exists yet).
+    """
+    resolved = repo_path.resolve()
+
+    # 1. Check repo_path itself
+    if (resolved / "repo-manifest.yaml").is_file():
+        return resolved
+
+    # 2. Walk up looking for manifest
+    for parent in resolved.parents:
+        if (parent / "repo-manifest.yaml").is_file():
+            return parent
+
+    # 3. Walk up looking for .git
+    for parent in [resolved] + list(resolved.parents):
+        if (parent / ".git").exists():
+            return parent
+
+    # 4. Fallback
+    return resolved
+
+
+def run(repo_path: Path, dry_run: bool = False, update: bool = False,
+        scan_new: bool = False, skills_from: Path | None = None) -> int:
     """Run the full bootstrap pipeline."""
     if not repo_path.is_dir():
         print(f"ERROR: {repo_path} is not a directory", file=sys.stderr)
         return 1
 
-    repo_path = repo_path.resolve()
+    # Resolve to bootstrap root (where AGENTS.md / manifest live)
+    repo_path = _resolve_bootstrap_root(repo_path)
     results = []
 
     # Phase A + B: Scan and classify
@@ -1504,27 +1855,82 @@ def run(repo_path: Path, dry_run: bool = False, update: bool = False, skills_fro
     domains = discover_services(repo_path)
 
     total = sum(len(r) for r in domains.values())
-    print(f"  Found {total} services in {len(domains)} domains")
+    hints_loaded = _load_domain_hints(repo_path) is not None
+    print(f"  Found {total} services in {len(domains)} domains"
+          f"{' (using .domain-hints.yaml)' if hints_loaded else ''}")
     for domain, repos in domains.items():
         print(f"    {domain}: {', '.join(repos.keys())}")
+
+    # --scan-new: only process new services
+    new_services: dict[str, dict] = {}
+    if scan_new:
+        existing = _load_existing_manifest(repo_path)
+        if not existing:
+            print("\n  No existing repo-manifest.yaml found — running full bootstrap instead.")
+            scan_new = False
+        else:
+            new_services = _diff_services(domains, existing)
+            new_total = sum(len(s) for s in new_services.values())
+            if new_total == 0:
+                print("\n  No new services detected. Everything is up to date.")
+                return 0
+            print(f"\n  New services detected ({new_total}):")
+            for domain, services in new_services.items():
+                for name in services:
+                    print(f"    + {domain}/{name}")
+
+    # Phase B.5: Reorganize — move flat services into domain folders
+    move_source = new_services if scan_new else domains
+    move_log = reorganize_into_domains(move_source, repo_path, dry_run)
+    if move_log:
+        print(f"\nPhase B.5: Reorganizing folders into domain groups ...")
+        for msg in move_log:
+            print(f"  {msg}")
+        results.extend(move_log)
+
+        if not dry_run:
+            # Re-scan so Phase C generates files with correct paths
+            print(f"\n  Re-scanning after reorganization ...")
+            domains = discover_services(repo_path)
+            if scan_new:
+                existing = _load_existing_manifest(repo_path)
+                new_services = _diff_services(domains, existing) if existing else domains
 
     # Phase C: Generate
     print(f"\nPhase C: Generating agent-native files ...")
 
+    # 0. Domain hints file (generate draft if it doesn't exist yet)
+    hints_path = repo_path / DOMAIN_HINTS_FILE
+    if not hints_path.exists() and len(domains) > 1:
+        # Compute the common prefix from all service names for the draft
+        all_svc_names = sorted(
+            name for repos in domains.values() for name in repos
+        )
+        prefix = _find_common_prefix(all_svc_names)
+        content = generate_domain_hints_file(domains, prefix, repo_path)
+        results.append(write_file(hints_path, content, dry_run, update=True))
+        print(f"  Generated {DOMAIN_HINTS_FILE} draft — edit it to refine domain groupings")
+
+    # Always regenerate nav files with full domain map (so new repos appear)
     # 1. repo-manifest.yaml
     content = generate_repo_manifest(domains, repo_path)
-    results.append(write_file(repo_path / "repo-manifest.yaml", content, dry_run, update))
+    results.append(write_file(repo_path / "repo-manifest.yaml", content, dry_run, update=False))
 
-    # 2. AGENTS.md
+    # 2. AGENTS.md — regenerate with full map but preserve human sections
     content = generate_agents_md(domains, repo_path)
     results.append(write_file(repo_path / "AGENTS.md", content, dry_run, update))
 
-    # 3. ARCHITECTURE.md
+    # 3. ARCHITECTURE.md — regenerate with full map but preserve human sections
     content = generate_architecture_md(domains, repo_path)
     results.append(write_file(repo_path / "ARCHITECTURE.md", content, dry_run, update))
 
     # 4. CONTEXT.md per service
-    for domain, repos in domains.items():
+    if scan_new:
+        # Only generate CONTEXT.md for NEW services
+        context_domains = new_services
+    else:
+        context_domains = domains
+    for domain, repos in context_domains.items():
         for name, info in repos.items():
             content = generate_context_md(domain, name, info, repo_path)
             # Determine service path
@@ -1534,54 +1940,85 @@ def run(repo_path: Path, dry_run: bool = False, update: bool = False, skills_fro
                 ctx_path = repo_path / domain / name / "CONTEXT.md"
             results.append(write_file(ctx_path, content, dry_run, update))
 
-    # 5. docs/GOLDEN_PRINCIPLES.md
-    content = generate_golden_principles(domains)
-    results.append(write_file(repo_path / "docs" / "GOLDEN_PRINCIPLES.md", content, dry_run, update))
-
-    # 6. docs/QUALITY_SCORE.md
-    content = generate_quality_score(domains)
-    results.append(write_file(repo_path / "docs" / "QUALITY_SCORE.md", content, dry_run, update))
-
-    # 7-N. Skills — copy from local source or generate stubs
-    detected_languages = set()
-    for repos in domains.values():
-        for info in repos.values():
-            lang = info.get("language", "unknown")
-            if lang != "unknown":
-                detected_languages.add(lang)
-
-    # Try to read skills from --skills-from source, then script's own repo, then generate
-    local_skills = discover_local_skills(skills_from)
-    generated_skills = generate_skills(detected_languages)
-
-    # Merge: local skills win, generated fill gaps
-    all_skill_names = sorted(set(list(local_skills.keys()) + list(generated_skills.keys())))
-
-    skill_source_local = 0
-    skill_source_generated = 0
-    for skill_name in all_skill_names:
-        skill_dir = repo_path / ".claude" / "skills" / skill_name
-        skill_path = skill_dir / "SKILL.md"
-        if update and skill_path.exists():
-            results.append(f"SKIPPED {skill_path} (already exists)")
-            continue
-        if skill_name in local_skills:
-            # Copy all files in the skill directory (SKILL.md + reference docs)
-            for filename, content in local_skills[skill_name].items():
-                file_path = skill_dir / filename
-                results.append(write_file(file_path, content, dry_run, update))
-            skill_source_local += 1
+    if scan_new:
+        # Skip golden principles, quality score, and skills unless new languages
+        existing_langs = set()
+        for dom, svcs in domains.items():
+            for name, info in svcs.items():
+                if name not in {n for s in new_services.values() for n in s}:
+                    lang = info.get("language", "unknown")
+                    if lang != "unknown":
+                        existing_langs.add(lang)
+        new_langs = set()
+        for svcs in new_services.values():
+            for info in svcs.values():
+                lang = info.get("language", "unknown")
+                if lang != "unknown":
+                    new_langs.add(lang)
+        truly_new_langs = new_langs - existing_langs
+        if truly_new_langs:
+            print(f"\n  New languages detected: {', '.join(sorted(truly_new_langs))}")
+            content = generate_golden_principles(domains)
+            results.append(write_file(repo_path / "docs" / "GOLDEN_PRINCIPLES.md", content, dry_run, update))
+            content = generate_quality_score(domains)
+            results.append(write_file(repo_path / "docs" / "QUALITY_SCORE.md", content, dry_run, update))
         else:
-            content = generated_skills.get(skill_name, "")
-            if content:
-                results.append(write_file(skill_path, content, dry_run, update))
-                skill_source_generated += 1
+            results.append(f"SKIPPED docs/GOLDEN_PRINCIPLES.md (no new languages)")
+            results.append(f"SKIPPED docs/QUALITY_SCORE.md (no new languages)")
+        results.append(f"SKIPPED skills (incremental scan)")
+    else:
+        # 5. docs/GOLDEN_PRINCIPLES.md
+        content = generate_golden_principles(domains)
+        results.append(write_file(repo_path / "docs" / "GOLDEN_PRINCIPLES.md", content, dry_run, update))
 
-    print(f"\n  Skills: {skill_source_local} from local, {skill_source_generated} generated")
+        # 6. docs/QUALITY_SCORE.md
+        content = generate_quality_score(domains)
+        results.append(write_file(repo_path / "docs" / "QUALITY_SCORE.md", content, dry_run, update))
+
+        # 7-N. Skills — copy from local source or generate stubs
+        detected_languages = set()
+        for repos in domains.values():
+            for info in repos.values():
+                lang = info.get("language", "unknown")
+                if lang != "unknown":
+                    detected_languages.add(lang)
+
+        # Try to read skills from --skills-from source, then script's own repo, then generate
+        local_skills = discover_local_skills(skills_from)
+        generated_skills = generate_skills(detected_languages)
+
+        # Merge: local skills win, generated fill gaps
+        all_skill_names = sorted(set(list(local_skills.keys()) + list(generated_skills.keys())))
+
+        skill_source_local = 0
+        skill_source_generated = 0
+        for skill_name in all_skill_names:
+            skill_dir = repo_path / ".claude" / "skills" / skill_name
+            skill_path = skill_dir / "SKILL.md"
+            if update and skill_path.exists():
+                results.append(f"SKIPPED {skill_path} (already exists)")
+                continue
+            if skill_name in local_skills:
+                # Copy all files in the skill directory (SKILL.md + reference docs)
+                for filename, content in local_skills[skill_name].items():
+                    file_path = skill_dir / filename
+                    results.append(write_file(file_path, content, dry_run, update))
+                skill_source_local += 1
+            else:
+                content = generated_skills.get(skill_name, "")
+                if content:
+                    results.append(write_file(skill_path, content, dry_run, update))
+                    skill_source_generated += 1
+
+        print(f"\n  Skills: {skill_source_local} from local, {skill_source_generated} generated")
 
     # Summary
     print(f"\n{'=' * 60}")
-    print("BOOTSTRAP SUMMARY")
+    if scan_new:
+        new_total = sum(len(s) for s in new_services.values())
+        print(f"INCREMENTAL SCAN SUMMARY — {new_total} new service(s)")
+    else:
+        print("BOOTSTRAP SUMMARY")
     print(f"{'=' * 60}")
     for r in results:
         print(f"  {r}")
@@ -1599,11 +2036,14 @@ def main():
     parser.add_argument("repo_path", type=Path, help="Path to the repository root")
     parser.add_argument("--dry-run", action="store_true", help="Preview without writing files")
     parser.add_argument("--update", action="store_true", help="Update mode: preserve human-edited sections")
+    parser.add_argument("--scan-new", action="store_true",
+                        help="Incremental scan: detect new services, classify into correct domains, update nav files")
     parser.add_argument("--skills-from", type=Path, default=None,
                         help="Copy skills from this repo's .claude/skills/ instead of generating stubs")
     args = parser.parse_args()
 
-    sys.exit(run(args.repo_path, dry_run=args.dry_run, update=args.update, skills_from=args.skills_from))
+    sys.exit(run(args.repo_path, dry_run=args.dry_run, update=args.update,
+                 scan_new=args.scan_new, skills_from=args.skills_from))
 
 
 if __name__ == "__main__":

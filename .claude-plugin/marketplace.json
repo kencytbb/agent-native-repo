@@ -1,0 +1,16 @@
+{
+  "name": "agent-native-marketplace",
+  "version": "1.2.0",
+  "description": "Marketplace for agent-native repo bootstrap and structured development workflows",
+  "owner": {
+    "name": "Tai Nguyen"
+  },
+  "plugins": [
+    {
+      "name": "anr",
+      "description": "Make any repository agent-native in minutes. Provides bootstrap scanning, structured dev workflows (TDD, shaping, breadboarding), quality gates, and plan-driven execution.",
+      "source": "./plugins/anr",
+      "category": "development"
+    }
+  ]
+}
