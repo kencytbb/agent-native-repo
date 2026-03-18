@@ -53,6 +53,10 @@ Phase 8: Handoff to Human
 Plan Update: Mark phase complete, move to completed/ if all done (skip if no plan)
 ```
 
+### Key Principle: Sequential Execution
+
+Execute phases in strict order (0 → 0.5 → 1 → 2 → 3 → 3.5 → 4 → 5 → 6 → 7 → 8). Never skip a phase unless the phase itself defines a skip condition (e.g., Phase 1 skips for net-new code, Phase 3.5 has skip gates). Phases without skip conditions are mandatory.
+
 ### Key Principle: Quality Gates Before Commits
 
 Most quality checks (lint, format, tests, coverage) work on **files**, not commits. Running them before committing produces a cleaner git history with no throwaway fix commits.
