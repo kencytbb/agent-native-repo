@@ -429,3 +429,40 @@ def skill_has_7_checks(ctx, skill):
 def skill_mentions(ctx, skill, text):
     body = (SKILLS_DIR / skill / "SKILL.md").read_text()
     assert text.lower() in body.lower(), f"'{text}' not found in {skill} SKILL.md"
+
+
+@then(parsers.re(r'the "(?P<skill>[^"]+)" SKILL\.md contains a section matching "(?P<text>[^"]+)"'))
+def skill_has_section(ctx, skill, text):
+    body = (SKILLS_DIR / skill / "SKILL.md").read_text()
+    pattern = re.compile(r'^#+\s+.*' + re.escape(text), re.MULTILINE | re.IGNORECASE)
+    assert pattern.search(body), f"No section matching '{text}' in {skill} SKILL.md"
+
+
+@then(parsers.re(r'the "(?P<skill>[^"]+)" SKILL\.md has "(?P<first>[^"]+)" before "(?P<second>[^"]+)"'))
+def skill_has_order(ctx, skill, first, second):
+    body = (SKILLS_DIR / skill / "SKILL.md").read_text().lower()
+    pos_first = body.find(first.lower())
+    pos_second = body.find(second.lower())
+    assert pos_first != -1, f"'{first}' not found in {skill} SKILL.md"
+    assert pos_second != -1, f"'{second}' not found in {skill} SKILL.md"
+    assert pos_first < pos_second, f"'{first}' (pos {pos_first}) should come before '{second}' (pos {pos_second}) in {skill} SKILL.md"
+
+
+# ---------------------------------------------------------------------------
+# Skill-change nudge hook steps
+# ---------------------------------------------------------------------------
+
+@when(parsers.parse('a skill file "{file_path}" is written'))
+def skill_file_written(ctx, file_path):
+    runner = _runner("skill-change-nudge.sh", ctx)
+    ctx["nudge_result"] = runner.run("PostToolUse", "Write", {"file_path": file_path})
+    # Also set hook_result so generic output assertions work
+    ctx["hook_result"] = ctx["nudge_result"]
+
+
+@then("the skill-change-nudge output is empty")
+def nudge_output_empty(ctx):
+    assert ctx["nudge_result"] is not None, "No nudge hook was run"
+    assert ctx["nudge_result"].stdout.strip() == "", (
+        f"Expected empty nudge output, got:\n{ctx['nudge_result'].stdout}"
+    )

@@ -39,6 +39,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/plugin-test-guard.sh",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/skill-change-nudge.sh",
+            "timeout": 5
           }
         ]
       },
@@ -59,6 +64,11 @@
             "type": "command",
             "command": "${CLAUDE_PLUGIN_ROOT}/hooks/plugin-test-guard.sh",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/hooks/skill-change-nudge.sh",
+            "timeout": 5
           }
         ]
       }
