@@ -429,3 +429,118 @@ def skill_has_7_checks(ctx, skill):
 def skill_mentions(ctx, skill, text):
     body = (SKILLS_DIR / skill / "SKILL.md").read_text()
     assert text.lower() in body.lower(), f"'{text}' not found in {skill} SKILL.md"
+
+
+@then(parsers.re(r'the "(?P<skill>[^"]+)" SKILL\.md contains a section matching "(?P<text>[^"]+)"'))
+def skill_has_section(ctx, skill, text):
+    body = (SKILLS_DIR / skill / "SKILL.md").read_text()
+    pattern = re.compile(r'^#+\s+.*' + re.escape(text), re.MULTILINE | re.IGNORECASE)
+    assert pattern.search(body), f"No section matching '{text}' in {skill} SKILL.md"
+
+
+@then(parsers.re(r'the "(?P<skill>[^"]+)" SKILL\.md has "(?P<first>[^"]+)" before "(?P<second>[^"]+)"'))
+def skill_has_order(ctx, skill, first, second):
+    body = (SKILLS_DIR / skill / "SKILL.md").read_text().lower()
+    pos_first = body.find(first.lower())
+    pos_second = body.find(second.lower())
+    assert pos_first != -1, f"'{first}' not found in {skill} SKILL.md"
+    assert pos_second != -1, f"'{second}' not found in {skill} SKILL.md"
+    assert pos_first < pos_second, f"'{first}' (pos {pos_first}) should come before '{second}' (pos {pos_second}) in {skill} SKILL.md"
+
+
+# ---------------------------------------------------------------------------
+# Skill-change nudge hook steps
+# ---------------------------------------------------------------------------
+
+@when(parsers.parse('a skill file "{file_path}" is written'))
+def skill_file_written(ctx, file_path):
+    runner = _runner("skill-change-nudge.sh", ctx)
+    ctx["nudge_result"] = runner.run("PostToolUse", "Write", {"file_path": file_path})
+    # Also set hook_result so generic output assertions work
+    ctx["hook_result"] = ctx["nudge_result"]
+
+
+@then("the skill-change-nudge output is empty")
+def nudge_output_empty(ctx):
+    assert ctx["nudge_result"] is not None, "No nudge hook was run"
+    assert ctx["nudge_result"].stdout.strip() == "", (
+        f"Expected empty nudge output, got:\n{ctx['nudge_result'].stdout}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Script existence checks
+# ---------------------------------------------------------------------------
+
+@then(parsers.re(r'the "(?P<skill>[^"]+)" skill has script "(?P<script_path>[^"]+)"'))
+def skill_has_script(ctx, skill, script_path):
+    full_path = PLUGIN_ROOT / script_path
+    assert full_path.exists(), f"Script not found: {script_path} (looked at {full_path})"
+
+
+# ---------------------------------------------------------------------------
+# Pre-commit test gate steps
+# ---------------------------------------------------------------------------
+
+@when(parsers.parse('the pre-commit gate checks "{command}" with timeout {timeout:d}'))
+def pre_commit_gate_checks_timeout(ctx, command, timeout):
+    runner = _runner("pre-commit-test-gate.sh", ctx)
+    ctx["precommit_result"] = runner.run(
+        "PreToolUse", "Bash", {"command": command},
+        env_override={"ANR_TEST_GATE_DRY_RUN": "1"},
+        timeout=timeout,
+    )
+    ctx["hook_result"] = ctx["precommit_result"]
+
+
+@when(parsers.parse('the pre-commit gate checks "{command}"'))
+def pre_commit_gate_checks(ctx, command):
+    runner = _runner("pre-commit-test-gate.sh", ctx)
+    ctx["precommit_result"] = runner.run(
+        "PreToolUse", "Bash", {"command": command},
+        env_override={"ANR_TEST_GATE_DRY_RUN": "1"},
+    )
+    ctx["hook_result"] = ctx["precommit_result"]
+
+
+@then(parsers.parse('the pre-commit output contains "{text}"'))
+def precommit_output_contains(ctx, text):
+    assert ctx["precommit_result"] is not None, "No pre-commit hook was run"
+    assert text in ctx["precommit_result"].stdout, (
+        f"Expected '{text}' in pre-commit output, got:\n{ctx['precommit_result'].stdout}"
+    )
+
+
+@then("the pre-commit output is empty")
+def precommit_output_empty(ctx):
+    assert ctx["precommit_result"] is not None, "No pre-commit hook was run"
+    assert ctx["precommit_result"].stdout.strip() == "", (
+        f"Expected empty pre-commit output, got:\n{ctx['precommit_result'].stdout}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Test coverage check steps
+# ---------------------------------------------------------------------------
+
+@when(parsers.parse('a plugin file "{file_path}" is changed'))
+def plugin_file_changed(ctx, file_path):
+    runner = _runner("test-coverage-check.sh", ctx)
+    ctx["coverage_result"] = runner.run("PostToolUse", "Write", {"file_path": file_path})
+    ctx["hook_result"] = ctx["coverage_result"]
+
+
+@then(parsers.parse('the coverage output contains "{text}"'))
+def coverage_output_contains(ctx, text):
+    assert ctx["coverage_result"] is not None, "No coverage hook was run"
+    assert text in ctx["coverage_result"].stdout, (
+        f"Expected '{text}' in coverage output, got:\n{ctx['coverage_result'].stdout}"
+    )
+
+
+@then("the coverage output is empty")
+def coverage_output_empty(ctx):
+    assert ctx["coverage_result"] is not None, "No coverage hook was run"
+    assert ctx["coverage_result"].stdout.strip() == "", (
+        f"Expected empty coverage output, got:\n{ctx['coverage_result'].stdout}"
+    )
