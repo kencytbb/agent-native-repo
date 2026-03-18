@@ -1,6 +1,6 @@
 Feature: Self-Evolve Skill Behavior
-  The self-evolve skill must run skill behavior specs, check coverage,
-  detect drift between specs and SKILL.md files, and generate a report.
+  The self-evolve skill must run drift detection via scripts,
+  check coverage, cross-ref Jira feedback, and generate reports.
 
   Background:
     Given the ANR plugin directory
@@ -10,31 +10,54 @@ Feature: Self-Evolve Skill Behavior
   Scenario: Runs in ANR source repo only
     Then the "self-evolve" SKILL.md mentions "ANR plugin source repository"
 
-  # --- Steps ---
+  # --- Automation Scripts ---
 
-  Scenario: Step 1 runs skill behavior specs via pytest
-    Then the "self-evolve" SKILL.md mentions "pytest"
-    And the "self-evolve" SKILL.md mentions "test_bdd_skill_"
+  Scenario: Has drift detection script
+    Then the "self-evolve" SKILL.md mentions "drift-detect.py"
+    And the "self-evolve" skill has script "scripts/self-evolve/drift-detect.py"
 
-  Scenario: Step 2 checks spec coverage for all skills
-    Then the "self-evolve" SKILL.md mentions "UNSPECCED"
+  Scenario: Has feedback writer script
+    Then the "self-evolve" SKILL.md mentions "write-feedback.py"
+    And the "self-evolve" skill has script "scripts/self-evolve/write-feedback.py"
+
+  Scenario: Has dogfood fix script
+    Then the "self-evolve" SKILL.md mentions "dogfood-fix.py"
+    And the "self-evolve" skill has script "scripts/self-evolve/dogfood-fix.py"
+
+  # --- Drift Detection ---
+
+  Scenario: Step 1 runs drift detection script
+    Then the "self-evolve" SKILL.md mentions "drift-detect.py"
     And the "self-evolve" SKILL.md mentions "SPECCED"
+    And the "self-evolve" SKILL.md mentions "UNSPECCED"
 
-  Scenario: Step 3 checks SKILL.md section coverage
-    Then the "self-evolve" SKILL.md mentions "Section Coverage"
+  Scenario: Drift detection supports JSON output
+    Then the "self-evolve" SKILL.md mentions "--json"
 
-  Scenario: Step 4 cross-references Jira feedback when available
+  # --- Jira Cross-Reference ---
+
+  Scenario: Step 2 cross-references Jira feedback when available
     Then the "self-evolve" SKILL.md mentions "Jira"
     And the "self-evolve" SKILL.md mentions "anr-feedback"
     And the "self-evolve" SKILL.md mentions "NEW_SPEC_NEEDED"
 
-  Scenario: Step 5 generates a drift report
-    Then the "self-evolve" SKILL.md mentions "SELF-EVOLVE REPORT"
-    And the "self-evolve" SKILL.md mentions "VIOLATIONS"
-
-  Scenario: Step 6 suggests next steps based on report
-    Then the "self-evolve" SKILL.md mentions "create-exec-plan"
-    And the "self-evolve" SKILL.md mentions "ralph-wiggum-loop"
-
   Scenario: Gracefully skips Jira when MCP unavailable
     Then the "self-evolve" SKILL.md mentions "not available"
+
+  # --- Dogfood Fix Loop ---
+
+  Scenario: Step 3 runs dogfood fix loop
+    Then the "self-evolve" SKILL.md mentions "dogfood-fix.py"
+    And the "self-evolve" SKILL.md mentions "create-exec-plan"
+    And the "self-evolve" SKILL.md mentions "ralph-wiggum-loop"
+
+  Scenario: Fix loop is recursive
+    Then the "self-evolve" SKILL.md mentions "recursive"
+    And the "self-evolve" SKILL.md mentions "evolves itself"
+
+  # --- Feedback Writer ---
+
+  Scenario: Feedback writer creates local files
+    Then the "self-evolve" SKILL.md mentions "write-feedback.py"
+    And the "self-evolve" SKILL.md mentions ".anr/feedback/"
+    And the "self-evolve" SKILL.md mentions "gitignored"

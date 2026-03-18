@@ -5,6 +5,11 @@ Feature: Self-Evolve Dogfood Fix Loop
   Background:
     Given the ANR plugin directory
 
+  # --- Fix Loop Script ---
+
+  Scenario: Has executable dogfood fix script
+    Then the "self-evolve" skill has script "scripts/self-evolve/dogfood-fix.py"
+
   # --- Fix Loop Steps ---
 
   Scenario: Generates fix plan from drift report
@@ -15,8 +20,8 @@ Feature: Self-Evolve Dogfood Fix Loop
     Then the "self-evolve" SKILL.md mentions "ralph-wiggum-loop"
     And the "self-evolve" SKILL.md mentions "acceptance criteria"
 
-  Scenario: Verifies fixes by re-running self-evolve
-    Then the "self-evolve" SKILL.md mentions "Re-run self-evolve"
+  Scenario: Verifies fixes by re-running drift detection
+    Then the "self-evolve" SKILL.md mentions "drift-detect.py"
     And the "self-evolve" SKILL.md mentions "zero"
 
   Scenario: Closes Jira tickets after successful fix

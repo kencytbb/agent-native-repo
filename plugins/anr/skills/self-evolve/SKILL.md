@@ -6,8 +6,8 @@ allowed-tools:
   - Read
   - Grep
   - Glob
-  - Bash(python3.11 -m pytest *)
-  - Bash(python3 -m pytest *)
+  - Bash(python3.11 *)
+  - Bash(python3 *)
   - Bash(git *)
 ---
 
@@ -19,44 +19,37 @@ Verifies that ANR skill behaviors match their `.feature` specs, detects drift, a
 
 This skill must run inside the ANR plugin source repository (`plugins/anr/`), not in a user project. It reads `.feature` files and `SKILL.md` files directly from the repo.
 
-## Step 1: Run Skill Behavior Specs
+## Automation Scripts
 
-Run all skill behavior tests:
+All self-evolve logic is implemented as executable Python scripts:
+
+| Script | What it does |
+|--------|-------------|
+| `scripts/self-evolve/drift-detect.py` | Runs specs, checks coverage, detects drift, generates report |
+| `scripts/self-evolve/write-feedback.py` | Writes ANR feedback to `.anr/feedback/` with frontmatter |
+| `scripts/self-evolve/dogfood-fix.py` | Runs drift detection and outputs actionable fix commands |
+
+## Step 1: Run Drift Detection
+
+Run the drift detection script:
 
 ```bash
-cd plugins/anr/tests
-python3.11 -m pytest step_defs/test_bdd_skill_*.py -v --no-header
+cd plugins/anr
+python3.11 scripts/self-evolve/drift-detect.py
 ```
 
-If any tests fail, that's a **VIOLATION** — the SKILL.md has drifted from its spec.
+This single command does everything:
+- Runs all `skill_*.feature` specs via pytest
+- Checks which skills have specs (SPECCED vs UNSPECCED)
+- Checks which SKILL.md sections lack scenario coverage
+- Generates a full drift report
 
-Record results:
-- Total scenarios run
-- Passed / Failed count
-- For each failure: skill name, scenario name, assertion message
+For JSON output (machine-readable):
+```bash
+python3.11 scripts/self-evolve/drift-detect.py --json
+```
 
-## Step 2: Check Spec Coverage
-
-For each skill directory under `plugins/anr/skills/`:
-
-1. Check if a corresponding `tests/features/skill_<name>.feature` exists
-2. If no `.feature` file exists, mark as **UNSPECCED**
-3. If a `.feature` file exists, count its scenarios
-
-Record:
-- SPECCED skills (have `.feature` file) with scenario count
-- UNSPECCED skills (no `.feature` file)
-
-## Step 3: Check SKILL.md Section Coverage
-
-For each SPECCED skill:
-
-1. Read the `.feature` file and extract all scenario names
-2. Read the `SKILL.md` and extract all `##` and `###` section headings
-3. For each major section in SKILL.md, check if any scenario references or tests that concept
-4. Report sections with no matching scenario as **UNSPECCED SECTIONS**
-
-## Step 4: Cross-Reference Jira Feedback (if available)
+## Step 2: Cross-Reference Jira Feedback (if available)
 
 If Atlassian MCP tools are available:
 
@@ -70,68 +63,38 @@ If Atlassian MCP tools are available:
 
 If Atlassian MCP is not available, skip this step and note it in the report.
 
-## Step 5: Generate Drift Report
+## Step 3: Dogfood Fix Loop (optional — run when drift > 0)
 
-Output a structured report:
+Run the dogfood fix script to get actionable commands:
 
-```
-SELF-EVOLVE REPORT
-==================
-
-SPEC RESULTS:
-  Total scenarios: X
-  Passed: X
-  Failed: X (VIOLATIONS)
-
-COVERAGE:
-  SPECCED skills (X):
-    - tdd: 7 scenarios
-    - self-review: 13 scenarios
-    ...
-  UNSPECCED skills (X):
-    - agent-review
-    - doc-gardening
-    ...
-
-VIOLATIONS (specs that fail):
-  - skill_tdd.feature: "Detect async framework" — SKILL.md missing async instructions
-
-UNSPECCED SECTIONS:
-  - tdd/SKILL.md: "Phase detection" has no matching scenario
-  ...
-
-JIRA FEEDBACK (if available):
-  Tickets: X (after dedup + version filter: Y)
-  By skill:
-    tdd: 2 items (ANR-101, ANR-105)
-    ...
-  NEW_SPEC_NEEDED:
-    - ANR-102: self-review ruff detection
-
-ACTIONS NEEDED:
-  1. Fix violations: [list]
-  2. Add specs for unspecced skills: [list]
-  3. Add scenarios for unspecced sections: [list]
-  4. Add scenarios for Jira feedback gaps: [list]
+```bash
+cd plugins/anr
+python3.11 scripts/self-evolve/dogfood-fix.py
 ```
 
-## Step 6: Suggest Next Steps
-
-Based on the report:
-
-- If VIOLATIONS exist: "Run `/anr:create-exec-plan` with the drift report to generate a fix plan, then `/anr:ralph-wiggum-loop` to fix."
-- If UNSPECCED skills exist: "Write `.feature` files for unspecced skills to increase coverage."
-- If NEW_SPEC_NEEDED: "Add scenarios to `.feature` files for Jira feedback gaps."
-- If everything is clean: "All specs pass. No drift detected."
-
-## Step 7: Dogfood Fix Loop (optional — run when drift > 0)
+This analyzes the drift report and outputs a step-by-step fix plan.
 
 When the drift report shows violations or gaps, self-evolve can trigger ANR's own dev loop to fix itself:
 
 1. **Generate fix plan**: Run `/anr:create-exec-plan` with the drift report as input. Each violation or gap becomes a phase.
 2. **Execute fixes**: Run `/anr:ralph-wiggum-loop` against the generated plan. TDD uses the `.feature` specs as acceptance criteria — the fix must make the failing scenarios pass.
-3. **Verify**: Re-run self-evolve (Steps 1-5). Drift should be zero after fixes.
+3. **Verify**: Re-run `python3.11 scripts/self-evolve/drift-detect.py`. Drift should be zero after fixes.
 4. **Close feedback**: If Atlassian MCP is available and fixes resolve Jira feedback tickets, transition those tickets to "Done" via `jira_transition_issue`.
 5. **Version bump**: After fixes are merged, bump the plugin version in `plugin.json`.
 
 The dogfood loop is recursive: self-evolve detects drift → creates plan → ralph-wiggum-loop fixes → self-evolve verifies. This is how ANR evolves itself using its own tools.
+
+## Writing Feedback (for user projects)
+
+When Phase 7b detects ANR issues, the feedback writer creates local files:
+
+```bash
+python3.11 scripts/self-evolve/write-feedback.py \
+  --type gap \
+  --skill tdd \
+  --what "TDD skill suggested sync test for async endpoint" \
+  --evidence "User changed def test_refund() to async def test_refund()" \
+  --expected "Detect async framework and suggest correct pattern"
+```
+
+This creates `.anr/feedback/<date>-<skill>-<slug>.md` and ensures `.anr/feedback/` is gitignored.

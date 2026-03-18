@@ -466,3 +466,13 @@ def nudge_output_empty(ctx):
     assert ctx["nudge_result"].stdout.strip() == "", (
         f"Expected empty nudge output, got:\n{ctx['nudge_result'].stdout}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Script existence checks
+# ---------------------------------------------------------------------------
+
+@then(parsers.re(r'the "(?P<skill>[^"]+)" skill has script "(?P<script_path>[^"]+)"'))
+def skill_has_script(ctx, skill, script_path):
+    full_path = PLUGIN_ROOT / script_path
+    assert full_path.exists(), f"Script not found: {script_path} (looked at {full_path})"
