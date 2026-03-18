@@ -1,6 +1,6 @@
 {
   "name": "anr",
-  "version": "1.0.0",
+  "version": "1.6.1",
   "description": "Make any repository agent-native in minutes. Provides bootstrap scanning, structured dev workflows (TDD, shaping, breadboarding), quality gates, and plan-driven execution.",
   "author": {
     "name": "Tai Nguyen"
