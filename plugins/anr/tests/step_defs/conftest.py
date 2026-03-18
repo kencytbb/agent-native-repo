@@ -476,3 +476,71 @@ def nudge_output_empty(ctx):
 def skill_has_script(ctx, skill, script_path):
     full_path = PLUGIN_ROOT / script_path
     assert full_path.exists(), f"Script not found: {script_path} (looked at {full_path})"
+
+
+# ---------------------------------------------------------------------------
+# Pre-commit test gate steps
+# ---------------------------------------------------------------------------
+
+@when(parsers.parse('the pre-commit gate checks "{command}" with timeout {timeout:d}'))
+def pre_commit_gate_checks_timeout(ctx, command, timeout):
+    runner = _runner("pre-commit-test-gate.sh", ctx)
+    ctx["precommit_result"] = runner.run(
+        "PreToolUse", "Bash", {"command": command},
+        env_override={"ANR_TEST_GATE_DRY_RUN": "1"},
+        timeout=timeout,
+    )
+    ctx["hook_result"] = ctx["precommit_result"]
+
+
+@when(parsers.parse('the pre-commit gate checks "{command}"'))
+def pre_commit_gate_checks(ctx, command):
+    runner = _runner("pre-commit-test-gate.sh", ctx)
+    ctx["precommit_result"] = runner.run(
+        "PreToolUse", "Bash", {"command": command},
+        env_override={"ANR_TEST_GATE_DRY_RUN": "1"},
+    )
+    ctx["hook_result"] = ctx["precommit_result"]
+
+
+@then(parsers.parse('the pre-commit output contains "{text}"'))
+def precommit_output_contains(ctx, text):
+    assert ctx["precommit_result"] is not None, "No pre-commit hook was run"
+    assert text in ctx["precommit_result"].stdout, (
+        f"Expected '{text}' in pre-commit output, got:\n{ctx['precommit_result'].stdout}"
+    )
+
+
+@then("the pre-commit output is empty")
+def precommit_output_empty(ctx):
+    assert ctx["precommit_result"] is not None, "No pre-commit hook was run"
+    assert ctx["precommit_result"].stdout.strip() == "", (
+        f"Expected empty pre-commit output, got:\n{ctx['precommit_result'].stdout}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Test coverage check steps
+# ---------------------------------------------------------------------------
+
+@when(parsers.parse('a plugin file "{file_path}" is changed'))
+def plugin_file_changed(ctx, file_path):
+    runner = _runner("test-coverage-check.sh", ctx)
+    ctx["coverage_result"] = runner.run("PostToolUse", "Write", {"file_path": file_path})
+    ctx["hook_result"] = ctx["coverage_result"]
+
+
+@then(parsers.parse('the coverage output contains "{text}"'))
+def coverage_output_contains(ctx, text):
+    assert ctx["coverage_result"] is not None, "No coverage hook was run"
+    assert text in ctx["coverage_result"].stdout, (
+        f"Expected '{text}' in coverage output, got:\n{ctx['coverage_result'].stdout}"
+    )
+
+
+@then("the coverage output is empty")
+def coverage_output_empty(ctx):
+    assert ctx["coverage_result"] is not None, "No coverage hook was run"
+    assert ctx["coverage_result"].stdout.strip() == "", (
+        f"Expected empty coverage output, got:\n{ctx['coverage_result'].stdout}"
+    )

@@ -31,7 +31,8 @@ class HookRunner:
         self.work_dir = work_dir
 
     def run(self, event: str, tool_name: str = "", tool_input: dict | None = None,
-            extra_fields: dict | None = None, env_override: dict | None = None) -> subprocess.CompletedProcess:
+            extra_fields: dict | None = None, env_override: dict | None = None,
+            timeout: int = 15) -> subprocess.CompletedProcess:
         payload = {
             "event": event,
             "tool_name": tool_name,
@@ -52,7 +53,7 @@ class HookRunner:
             text=True,
             cwd=str(self.work_dir),
             env=env,
-            timeout=15,
+            timeout=timeout,
         )
 
 
