@@ -9,6 +9,18 @@ A structured approach for collaboratively defining problems and exploring soluti
 
 ---
 
+## Persistence Rule (Critical)
+
+**Write the shaping file to disk EARLY — do not wait until the session is "complete."**
+
+1. **After the first meaningful exchange** (at least one R defined or one shape sketched), create the file at `doc/design-docs/<feature-name>/shaping.md` with `shaping: true` frontmatter.
+2. **Update the file after every iteration** — new requirements, shape changes, fit check results, challenges, decisions. The file is the working document, not a final report.
+3. **Never leave shaping output only in chat.** If you discussed it, persist it. A shaping session without a saved document is lost work.
+
+The same applies to `frame.md`, `slices.md`, and spike files — create them as soon as their content exists, not at the end.
+
+---
+
 ## Multi-Level Consistency (Critical)
 
 Shaping produces documents at different levels of abstraction. **Truth must stay consistent across all levels.**
@@ -522,6 +534,18 @@ When the user provides source material during framing (user requests, quotes, em
 
 **Slices doc** is created when the selected shape is breadboarded and ready to build. It contains the slice breakdown, affordance tables per slice, and detailed wiring.
 
+### Output Directory
+
+All shaping documents must be created under `doc/design-docs/<feature-name>/`:
+
+- `doc/design-docs/<feature-name>/frame.md`
+- `doc/design-docs/<feature-name>/shaping.md`
+- `doc/design-docs/<feature-name>/slices.md`
+- `doc/design-docs/<feature-name>/V1-plan.md`, `V2-plan.md`, etc.
+- `doc/design-docs/<feature-name>/spike.md` or `spike-<topic>.md`
+
+Where `<feature-name>` is a short kebab-case name for the feature being shaped (e.g., `doc/design-docs/search-widget/shaping.md`).
+
 ### File Management
 
 - **Shaping doc**: Update freely as you iterate — this is the ground truth
@@ -559,6 +583,60 @@ After a shape is breadboarded, slice it into vertical implementation increments.
 **Document outputs:**
 - **Slices doc** — slice definitions, per-slice affordance tables, sliced breadboard
 - **Slice plans** — individual implementation plans (V1-plan.md, V2-plan.md, etc.)
+
+## Test Cases
+
+After breadboarding is complete, generate a **Test Cases** section in the shaping doc. This makes expected behavior visible and invites the user to add cases you may have missed — which deepens your understanding of the system.
+
+### When to Generate
+
+- After the breadboard is complete (affordance tables + wiring exist)
+- Before or during slicing — test cases inform what each slice must demonstrate
+
+### Format
+
+Add a `## Test Cases` section to the shaping doc, organized by slice (if sliced) or by feature area:
+
+```markdown
+## Test Cases
+
+### V1: [Slice Name]
+
+| # | Scenario | Given | When | Then | Covers |
+|---|----------|-------|------|------|--------|
+| T1 | Basic search returns results | Items exist in index | User types "foo" in search | Matching items display | R0, U3→N2 |
+| T2 | Empty search shows all items | Items exist | Search field is empty | All items display | R0 |
+| T3 | No results shows empty state | No matching items | User types "zzz" | Empty state message displays | R0 |
+
+### V2: [Slice Name]
+
+| # | Scenario | Given | When | Then | Covers |
+|---|----------|-------|------|------|--------|
+| T4 | Refresh preserves search | User searched "foo" | Page refresh | Search field shows "foo", results match | R1 |
+```
+
+### Column Definitions
+
+| Column | Purpose |
+|--------|---------|
+| **#** | Test ID (T1, T2...) — stable reference |
+| **Scenario** | Short name for the test case |
+| **Given** | Preconditions / initial state |
+| **When** | Action or trigger |
+| **Then** | Expected outcome |
+| **Covers** | Which R (requirements) and wiring (U→N) this tests — traces back to breadboard |
+
+### Principles
+
+- **Derive from wiring** — Each wire in the breadboard implies at least one test case. Walk the wiring and ask "what should happen here?"
+- **Cover happy path + key edge cases** — Don't aim for exhaustive coverage; focus on cases that validate the shape works
+- **Trace to R** — Every test should connect to at least one requirement. If a test doesn't trace to an R, either the test is unnecessary or there's a missing requirement
+- **Invite additions** — After presenting test cases, explicitly ask: *"Are there scenarios I'm missing? Edge cases or failure modes you've seen in this system?"* — user additions reveal system knowledge that improves the breadboard
+- **Learn from additions** — When the user adds test cases, check if they imply missing affordances, wiring, or requirements. Update the breadboard and R accordingly
+
+### Test Cases in Slice Plans
+
+When creating individual slice plans (V1-plan.md, etc.), include the relevant test cases from the shaping doc. These become the acceptance criteria for the slice.
 
 ## Example
 
