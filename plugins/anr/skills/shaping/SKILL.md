@@ -9,6 +9,18 @@ A structured approach for collaboratively defining problems and exploring soluti
 
 ---
 
+## Persistence Rule (Critical)
+
+**Write the shaping file to disk EARLY — do not wait until the session is "complete."**
+
+1. **After the first meaningful exchange** (at least one R defined or one shape sketched), create the file at `doc/design-docs/<feature-name>/shaping.md` with `shaping: true` frontmatter.
+2. **Update the file after every iteration** — new requirements, shape changes, fit check results, challenges, decisions. The file is the working document, not a final report.
+3. **Never leave shaping output only in chat.** If you discussed it, persist it. A shaping session without a saved document is lost work.
+
+The same applies to `frame.md`, `slices.md`, and spike files — create them as soon as their content exists, not at the end.
+
+---
+
 ## Multi-Level Consistency (Critical)
 
 Shaping produces documents at different levels of abstraction. **Truth must stay consistent across all levels.**
