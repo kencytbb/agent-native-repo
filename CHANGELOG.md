@@ -16,6 +16,29 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.6.0] - 2026-03-18
+
+### Added
+
+- **Self-evolve skill** (`/anr:self-evolve`) — feedback loop where plugin users contribute learnings back to the ANR source repo
+  - **Drift detection script** (`scripts/self-evolve/drift-detect.py`) — runs .feature specs, checks skill coverage, detects SKILL.md section drift; supports `--json` for machine-readable output
+  - **Feedback writer script** (`scripts/self-evolve/write-feedback.py`) — creates `.anr/feedback/<date>-<skill>-<slug>.md` with YAML frontmatter (type, skill, project, date, plugin-version); auto-manages `.gitignore`
+  - **Dogfood fix script** (`scripts/self-evolve/dogfood-fix.py`) — analyzes drift-detect output and generates step-by-step fix plans using ANR's own dev loop
+- **Phase 7b — ANR Feedback Auto-Detect** in ralph-wiggum-loop — detects ANR-specific issues during retrospective (skill errors, user corrections, missing capabilities) and routes them as feedback
+  - Path A: Jira ticket creation via Atlassian MCP (when available)
+  - Path B: Local `.anr/feedback/` file fallback
+- **Pre-commit test gate hook** (`pre-commit-test-gate.sh`) — `PreToolUse` hook on Bash that intercepts `git commit`, runs full plugin test suite, and blocks commit if any tests fail
+- **Test coverage check hook** (`test-coverage-check.sh`) — `PostToolUse` hook on Write/Edit that warns when changed plugin files lack corresponding test specs
+  - `skills/<name>/SKILL.md` → `tests/features/skill_<name>.feature`
+  - `hooks/<name>.sh` → feature file mentioning the hook
+  - `scripts/self-evolve/*.py` → `tests/test_<name>.py`
+- **Skill-change nudge hook** (`skill-change-nudge.sh`) — reminds to run `/anr:self-evolve` after editing skill files
+- **31 new unit/integration tests** for self-evolve scripts (drift-detect: 13, write-feedback: 10, dogfood-fix: 8)
+- **57 new BDD scenarios** across 12 feature files covering self-evolve, Phase 7b feedback/Jira, skill-change nudge, pre-commit gate, and test coverage check
+- Total test count: **188 tests passing**
+
+---
+
 ## [1.5.0] - 2026-03-17
 
 ### Added
