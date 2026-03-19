@@ -62,3 +62,37 @@ Feature: Ralph Wiggum Loop Skill Behavior
     Then the "ralph-wiggum-loop" SKILL.md mentions "Language Detection"
     And the "ralph-wiggum-loop" SKILL.md mentions "pyproject.toml"
     And the "ralph-wiggum-loop" SKILL.md mentions "package.json"
+
+  # --- Shaping Test Case Integration ---
+
+  Scenario: Step D loads shaping test cases
+    Then the "ralph-wiggum-loop" SKILL.md mentions "Step D"
+    And the "ralph-wiggum-loop" SKILL.md mentions "shaping test case"
+
+  Scenario: Routes regression tests to Phase 1 as scope guides
+    Then the "ralph-wiggum-loop" SKILL.md mentions "scope guide"
+    And the "ralph-wiggum-loop" SKILL.md mentions "Regression"
+
+  Scenario: Routes new behavior tests to Phase 2 as acceptance criteria
+    Then the "ralph-wiggum-loop" SKILL.md mentions "acceptance criteria"
+
+  Scenario: Phase 2.5 coverage check is mandatory with shaping test cases
+    Then the "ralph-wiggum-loop" SKILL.md mentions "Phase 2.5"
+    And the "ralph-wiggum-loop" SKILL.md mentions "Shaping Test Coverage Check"
+    And the "ralph-wiggum-loop" SKILL.md mentions "Mandatory when shaping test cases exist"
+
+  Scenario: Phase 2.5 is skipped without shaping test cases
+    Then the "ralph-wiggum-loop" SKILL.md mentions "Skip when no shaping test cases"
+
+  Scenario: Phase 2.5 produces coverage table with gap detection
+    Then the "ralph-wiggum-loop" SKILL.md mentions "Flag gaps"
+    And the "ralph-wiggum-loop" SKILL.md mentions "GAP"
+
+  Scenario: Falls back to normal behavior without shaping test cases
+    Then the "ralph-wiggum-loop" SKILL.md mentions "falls back"
+
+  Scenario: Phase 2.5 runs between Phase 2 and Phase 3
+    Then the "ralph-wiggum-loop" SKILL.md contains a section matching "Phase 2: TDD"
+    And the "ralph-wiggum-loop" SKILL.md contains a section matching "Phase 2.5"
+    And the "ralph-wiggum-loop" SKILL.md contains a section matching "Phase 3: Pre-Commit"
+    And the "ralph-wiggum-loop" SKILL.md has "## Phase 2.5" before "## Phase 3: Pre-Commit"

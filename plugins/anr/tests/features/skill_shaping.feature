@@ -47,3 +47,43 @@ Feature: Shaping Skill Behavior
     Then the "shaping" SKILL.md mentions "Must-have"
     And the "shaping" SKILL.md mentions "Nice-to-have"
     And the "shaping" SKILL.md mentions "Undecided"
+
+  # --- Test Case Auto-Generation ---
+
+  Scenario: Supports auto-generated test cases after slicing
+    Then the "shaping" SKILL.md mentions "Test Cases"
+    And the "shaping" SKILL.md mentions "auto-generat"
+
+  Scenario: Detects scenario type from breadboard
+    Then the "shaping" SKILL.md mentions "BE only"
+    And the "shaping" SKILL.md mentions "BE + FE"
+    And the "shaping" SKILL.md mentions "FE only"
+
+  Scenario: Supports comprehensive test types
+    Then the "shaping" SKILL.md mentions "API"
+    And the "shaping" SKILL.md mentions "Unit"
+    And the "shaping" SKILL.md mentions "Integration"
+    And the "shaping" SKILL.md mentions "Contract"
+    And the "shaping" SKILL.md mentions "Regression"
+    And the "shaping" SKILL.md mentions "Backward"
+    And the "shaping" SKILL.md mentions "E2E"
+    And the "shaping" SKILL.md mentions "Edge"
+    And the "shaping" SKILL.md mentions "Accessibility"
+    And the "shaping" SKILL.md mentions "Performance"
+
+  Scenario: Test cases are methodology-neutral specifications
+    Then the "shaping" SKILL.md mentions "test specification"
+
+  Scenario: FE test cases are platform-agnostic
+    Then the "shaping" SKILL.md mentions "Web"
+    And the "shaping" SKILL.md mentions "Mobile"
+    And the "shaping" SKILL.md mentions "Desktop"
+
+  Scenario: Test case generation is optional
+    Then the "shaping" SKILL.md mentions "skip"
+
+  Scenario: Test cases derive from shaping artifacts
+    Then the "shaping" SKILL.md mentions "Derived From"
+
+  Scenario: Test case generation happens after slicing
+    Then the "shaping" SKILL.md has "Slicing" before "Test Cases"
