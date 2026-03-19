@@ -123,16 +123,17 @@ Keep notation throughout as an audit trail. When finalizing, compose new options
 
 ## Phases
 
-Shaping moves through two phases:
+Shaping moves through these phases:
 
 ```
-Shaping → Slicing
+Shaping → Slicing → Test Cases (optional)
 ```
 
 | Phase | Purpose | Output |
 |-------|---------|--------|
 | **Shaping** | Explore the problem and solution space, select and detail a shape | Shaping doc with R, shapes, fit checks, breadboard |
 | **Slicing** | Break down for implementation | Vertical slices with demo-able UI |
+| **Test Cases** (optional) | Auto-generate test specifications from shaping artifacts | Test case table per slice in slices doc |
 
 ### Phase Transition
 
@@ -231,6 +232,7 @@ These can happen in any order:
 - **Spike** - Investigate unknowns to identify concrete steps needed
 - **Decide** - Pick alternatives, compose final solution
 - **Slice** - Break a breadboarded shape into vertical slices for implementation
+- **Generate test cases** - Auto-generate test specifications from shaping artifacts (runs automatically after slicing, can be skipped)
 
 ## Communication
 
@@ -584,59 +586,159 @@ After a shape is breadboarded, slice it into vertical implementation increments.
 - **Slices doc** — slice definitions, per-slice affordance tables, sliced breadboard
 - **Slice plans** — individual implementation plans (V1-plan.md, V2-plan.md, etc.)
 
-## Test Cases
+## Test Case Auto-Generation
 
-After breadboarding is complete, generate a **Test Cases** section in the shaping doc. This makes expected behavior visible and invites the user to add cases you may have missed — which deepens your understanding of the system.
+After slicing, the agent **automatically generates test cases** for each slice. The human reviews — they do not write test cases manually. The agent derives test cases from shaping artifacts it already has: R, fit checks, breadboard affordances, and wiring.
 
-### When to Generate
+### Opting Out
 
-- After the breadboard is complete (affordance tables + wiring exist)
-- Before or during slicing — test cases inform what each slice must demonstrate
+Before generating, ask the user: **"I'll generate test cases for each slice now. Skip?"**
 
-### Format
+- If the user says skip/no/not now — skip test case generation entirely and continue
+- The user can request test cases later by asking "generate test cases" at any point after slicing
 
-Add a `## Test Cases` section to the shaping doc, organized by slice (if sliced) or by feature area:
+### What the Agent Reads
+
+| Shaping Artifact | What It Tells You About Tests |
+|-----------------|-------------------------------|
+| **R (requirements)** | Each R with Must-have/Core status = at least one test |
+| **Fit check ✅** | Each ✅ is a claim — generate a test that verifies the claim |
+| **Breadboard: UI affordances** | Each affordance = UI/interaction test |
+| **Breadboard: Non-UI affordances** | Each handler/query/service = API/unit/integration test |
+| **Breadboard: wiring** | Each wire between affordances = integration/contract test |
+| **CURRENT shape** | Existing behavior that must NOT change = regression test |
+
+### Detecting the Scenario
+
+Determine the scenario from the breadboard:
+
+| Scenario | How to Detect | Test Focus |
+|----------|--------------|------------|
+| **BE only** | No UI affordances in breadboard, or UI is an existing consumer (admin panel, CLI) | API contracts, data integrity, service integration |
+| **BE + FE** | Both UI affordances (screens, pages, components) AND Non-UI affordances (API, DB, services) | Boundary contracts, E2E flows, backward compatibility |
+| **FE only** | Only UI affordances change; Non-UI affordances are CURRENT (unchanged) | UI state, navigation flows, accessibility, visual regression |
+
+FE can be **Web, Mobile (iOS/Android), or Desktop** — the test types are the same. Platform-specific concerns (e.g., mobile process death, browser back button, desktop window resize) are derived from the breadboard context, not hardcoded by scenario.
+
+### Test Case Table Format
+
+Generate one table per slice, appended to the slice section in the slices doc:
 
 ```markdown
-## Test Cases
+### V1 Test Cases
 
-### V1: [Slice Name]
-
-| # | Scenario | Given | When | Then | Covers |
-|---|----------|-------|------|------|--------|
-| T1 | Basic search returns results | Items exist in index | User types "foo" in search | Matching items display | R0, U3→N2 |
-| T2 | Empty search shows all items | Items exist | Search field is empty | All items display | R0 |
-| T3 | No results shows empty state | No matching items | User types "zzz" | Empty state message displays | R0 |
-
-### V2: [Slice Name]
-
-| # | Scenario | Given | When | Then | Covers |
-|---|----------|-------|------|------|--------|
-| T4 | Refresh preserves search | User searched "foo" | Page refresh | Search field shows "foo", results match | R1 |
+| # | Type | Covers | Test Description | Derived From |
+|---|------|--------|-----------------|--------------|
+| T1 | API | R0 | Search endpoint returns matching items for query "shoes" | R0 (Core goal) + SearchHandler affordance |
+| T2 | Integration | E1→E2 | Search input triggers API call, results render in list | Wiring: SearchInput → SearchHandler → ResultsList |
+| T3 | Regression | CURRENT | Existing item list loads without search param | CURRENT breadboard |
+| T4 | Regression | CURRENT | Pagination on item list still works | CURRENT: Pagination affordance unchanged |
 ```
 
-### Column Definitions
+### Test Types
 
-| Column | Purpose |
-|--------|---------|
-| **#** | Test ID (T1, T2...) — stable reference |
-| **Scenario** | Short name for the test case |
-| **Given** | Preconditions / initial state |
-| **When** | Action or trigger |
-| **Then** | Expected outcome |
-| **Covers** | Which R (requirements) and wiring (U→N) this tests — traces back to breadboard |
+Derive the type from the shaping artifacts:
 
-### Principles
+| Type | When to Use |
+|------|------------|
+| **API** | Non-UI affordance that is a handler/endpoint — verify request, response, status codes |
+| **Unit** | Single mechanism in a shape part — verify logic in isolation |
+| **Integration** | Wire between two affordances — verify they work together |
+| **Contract** | Wire crossing a layer boundary (FE→BE) — verify schema agreement |
+| **UI** | UI affordance — verify rendering, interaction, state |
+| **Navigation** | Wire between UI affordances — verify screen/page transitions, back button, deep links |
+| **Accessibility** | UI affordance — verify screen reader, keyboard nav, touch targets |
+| **Regression** | CURRENT affordance in blast radius — **scope guide** for where to look, not the full test. RWL Phase 1 reads actual code to deepen into detailed characterization tests. |
+| **Backward compat** | Changed API with existing consumers — **scope guide** identifying which consumers to protect. RWL Phase 1 reads actual contracts to write detailed tests. |
+| **E2E** | Full user journey crossing multiple affordances — verify the chain |
+| **Edge case** | Boundary condition on any affordance — verify error handling, limits |
+| **Data integrity** | Non-UI affordance that is a data store — verify constraints, transitions |
+| **Performance** | Requirement with measurable criteria (e.g., "within 200ms") — verify threshold |
 
-- **Derive from wiring** — Each wire in the breadboard implies at least one test case. Walk the wiring and ask "what should happen here?"
-- **Cover happy path + key edge cases** — Don't aim for exhaustive coverage; focus on cases that validate the shape works
-- **Trace to R** — Every test should connect to at least one requirement. If a test doesn't trace to an R, either the test is unnecessary or there's a missing requirement
+### Conventions
+
+- **Every Must-have/Core R = at least one test** — if an R has no test, flag it
+- **Every wire crossing a layer boundary = a contract or integration test**
+- **Every CURRENT affordance touched by a slice = a regression test** — the blast radius
+- **Derived From column is mandatory** — traces every test back to a shaping artifact. No orphan tests.
 - **Invite additions** — After presenting test cases, explicitly ask: *"Are there scenarios I'm missing? Edge cases or failure modes you've seen in this system?"* — user additions reveal system knowledge that improves the breadboard
 - **Learn from additions** — When the user adds test cases, check if they imply missing affordances, wiring, or requirements. Update the breadboard and R accordingly
+
+### Scenario-Specific Tests
+
+#### BE Only
+
+Focus on contracts and data:
+
+- **API test** for every Non-UI affordance that is a handler/endpoint
+- **Data integrity test** for every Non-UI affordance that is a data store
+- **Integration test** for every wire between Non-UI affordances
+- **Demo-able output:** For BE-only slices, "demo-able" means verifiable API response, log output, or data state — not UI
+
+```markdown
+| T1 | API | R3 | POST /waivers returns 201 with waiver ID | R3 + WaiverHandler affordance |
+| T2 | Integration | B1→B2 | Creating WaiverSignature sets member.waiverUpToDate=true | Wiring: SignHandler → MemberStore |
+| T3 | Regression | CURRENT | GET /members still returns without waiver fields for old clients | CURRENT: MemberAPI affordance |
+```
+
+#### BE + FE
+
+Everything from BE, plus boundary and compatibility tests:
+
+- **Contract test** for every wire from a UI affordance to a Non-UI affordance
+- **Backward compat test** — old FE version + new API must still work. Especially critical for mobile (users can't be force-updated) but also relevant for cached web bundles.
+- **E2E test** for every user journey that crosses the boundary
+- **Edge case** if any R mentions offline, connectivity, or sync
+
+```markdown
+| T1 | E2E | R0 | User types "shoes" in search, sees results on SearchScreen | R0 + full wiring chain |
+| T2 | Contract | E2→API | SearchScreen sends GET /search?q=shoes, receives {items:[...]} | Wiring: SearchInput → SearchHandler |
+| T3 | Backward compat | CURRENT | Previous FE (no search) still loads item list from updated API | CURRENT: ItemListAPI unchanged |
+| T4 | Regression | CURRENT | Existing notifications still delivered after API deploy | CURRENT: NotificationService affordance |
+```
+
+#### FE Only
+
+Focus on user-facing behavior and state:
+
+- **UI test** for every UI affordance — verify rendering, interaction, state across platform lifecycle events (browser: navigation/refresh, mobile: rotation/background/process death, desktop: resize/minimize)
+- **Navigation test** for every wire between UI affordances
+- **Accessibility test** for every new UI affordance
+- **Regression test** for every CURRENT UI affordance in the same screen/page
+
+```markdown
+| T1 | Navigation | R2 | Back navigation from SearchResults returns to ItemList with scroll position preserved | R2 + Navigation wiring |
+| T2 | UI | E2 | Search input retains query after platform lifecycle event (refresh/rotation/resize) | SearchInput affordance |
+| T3 | Accessibility | E2 | Search input has accessible label, meets platform interaction guidelines | SearchInput affordance |
+| T4 | Regression | CURRENT | ItemList header and tabs unchanged after adding search bar | CURRENT: ItemList UI affordances |
+```
+
+### Handoff to Ralph Wiggum Loop (RWL)
+
+When RWL picks up a slice for implementation, it reads the test case table and maps each test to an RWL phase:
+
+| Test Type | RWL Phase | How RWL Uses It |
+|-----------|-----------|-----------------|
+| **Regression, Backward compat** | Phase 1 (Characterize) | **Scope guides** — tell Phase 1 WHERE to look (which affordances, which consumers). Phase 1 then reads actual code to write detailed characterization tests. One shaping regression test typically expands into 3-5 real characterization tests once the agent sees the implementation. |
+| **API, Unit, Integration, Contract, UI, Navigation, E2E, Edge case, Data integrity** | Phase 2 (Implementation) | Write as test specifications — the acceptance criteria that define WHAT to build |
+| **Accessibility, Performance** | Phase 3 (Quality Gate) | Verify as part of lint/quality checks |
+
+Shaping test cases are **test specifications** — they describe WHAT to verify, not HOW to implement. The format (unit test, integration test, API test) depends on the project's test stack. RWL uses `/tdd` to drive the implementation; the shaping test cases define the finish line.
+
+If the slice has no test case table (user skipped generation), RWL falls back to its normal behavior: characterize from code inspection, derive tests from deliverables.
 
 ### Test Cases in Slice Plans
 
 When creating individual slice plans (V1-plan.md, etc.), include the relevant test cases from the shaping doc. These become the acceptance criteria for the slice.
+
+### Updating Test Cases
+
+Test cases follow the same **multi-level consistency** rule:
+- If R changes → re-evaluate tests derived from that R
+- If breadboard changes → re-evaluate tests derived from affected affordances
+- If a slice scope changes → regenerate that slice's test table
+
+Mark changes with 🟡 when re-rendering test case tables, same as requirements tables.
 
 ## Example
 
