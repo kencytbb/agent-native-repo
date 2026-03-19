@@ -52,6 +52,14 @@ if [[ ! -f "$(dirname "$SCRIPT_DIR")/.claude-plugin/plugin.json" ]]; then
     fi
 fi
 
+# Skip test gate if ONLY version/changelog files are staged (no code changes)
+STAGED=$(git diff --cached --name-only 2>/dev/null || echo "")
+CODE_FILES=$(echo "$STAGED" | grep -vE "(CHANGELOG\.md|plugin\.json)$" || echo "")
+if [[ -z "$CODE_FILES" ]]; then
+    echo "PRE-COMMIT TEST GATE: Only version/changelog files — skipping tests."
+    exit 0
+fi
+
 # Dry-run mode: verify detection logic without running tests (used by BDD specs)
 if [[ -n "${ANR_TEST_GATE_DRY_RUN:-}" ]]; then
     echo "PRE-COMMIT TEST GATE: Running plugin tests before commit..."
@@ -68,7 +76,7 @@ if ! command -v "$PYTHON" &>/dev/null; then
 fi
 
 # Run BDD tests + script tests
-RESULT=$($PYTHON -m pytest "$TESTS_DIR/step_defs/" "$TESTS_DIR/test_drift_detect.py" "$TESTS_DIR/test_write_feedback.py" "$TESTS_DIR/test_dogfood_fix.py" -q --no-header --tb=line 2>&1 || true)
+RESULT=$($PYTHON -m pytest "$TESTS_DIR/step_defs/" "$TESTS_DIR/test_skill_behavior.py" "$TESTS_DIR/test_drift_detect.py" "$TESTS_DIR/test_write_feedback.py" "$TESTS_DIR/test_dogfood_fix.py" -q --no-header --tb=line 2>&1 || true)
 
 PASSED=$(echo "$RESULT" | grep -oE '[0-9]+ passed' | head -1 || echo "")
 FAILED=$(echo "$RESULT" | grep -oE '[0-9]+ failed' | head -1 || echo "")
@@ -83,7 +91,7 @@ Failures:
 $(echo "$RESULT" | grep "FAILED")
 
 Run full test output:
-  cd plugins/anr/tests && $PYTHON -m pytest step_defs/ test_drift_detect.py test_write_feedback.py test_dogfood_fix.py -v
+  cd plugins/anr/tests && $PYTHON -m pytest step_defs/ test_skill_behavior.py test_drift_detect.py test_write_feedback.py test_dogfood_fix.py -v
 
 MSG
     exit 1

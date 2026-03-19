@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1400">
+<title>ANR Plugin v1.6.2 — How It Works</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    background: #f7f7f5;
+    background-image:
+      linear-gradient(rgba(0,0,0,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,0,0,.03) 1px, transparent 1px);
+    background-size: 20px 20px;
+    color: #333;
+    padding: 30px 40px 60px;
+    min-width: 1360px;
+  }
+
+  /* ── Title ── */
+  .title-block { text-align: center; margin-bottom: 8px; }
+  .title-block h1 { font-size: 26px; font-weight: 700; color: #222; letter-spacing: -0.5px; }
+  .title-block .subtitle { font-size: 13px; color: #666; font-style: italic; margin-top: 2px; }
+
+  /* ── Legend ── */
+  .legend {
+    display: flex; justify-content: center; gap: 18px;
+    margin: 10px 0 20px; font-size: 12px; color: #555;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; }
+  .leg-built { color: #1a7f37; font-weight: 700; }
+  .leg-partial { color: #9a6700; font-weight: 700; }
+  .leg-planned { color: #999; font-weight: 700; }
+
+  /* ── Grid layout ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 220px 500px 260px 260px;
+    gap: 16px;
+    align-items: start;
+  }
+
+  /* ── Section cards ── */
+  .card {
+    background: #fff;
+    border-radius: 10px;
+    padding: 16px;
+    border: 1px solid #e0e0e0;
+    box-shadow: 0 1px 3px rgba(0,0,0,.06);
+  }
+  .card h2 {
+    font-size: 13px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.5px; margin-bottom: 10px; padding-bottom: 6px;
+    border-bottom: 2px solid;
+  }
+
+  /* ── Color themes ── */
+  .green  { border-left: 4px solid #4caf50; }
+  .green h2 { color: #2e7d32; border-color: #a5d6a7; }
+  .blue   { border-left: 4px solid #42a5f5; }
+  .blue h2 { color: #1565c0; border-color: #90caf9; }
+  .purple { border-left: 4px solid #ab47bc; }
+  .purple h2 { color: #7b1fa2; border-color: #ce93d8; }
+  .orange { border-left: 4px solid #ffa726; }
+  .orange h2 { color: #e65100; border-color: #ffcc80; }
+  .red    { border-left: 4px solid #ef5350; }
+  .red h2 { color: #c62828; border-color: #ef9a9a; }
+  .teal   { border-left: 4px solid #26a69a; }
+  .teal h2 { color: #00695c; border-color: #80cbc4; }
+  .grey   { border-left: 4px solid #78909c; }
+  .grey h2 { color: #37474f; border-color: #b0bec5; }
+
+  /* ── Phase boxes ── */
+  .phase {
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 6px;
+    font-size: 12px;
+    line-height: 1.45;
+    position: relative;
+  }
+  .phase .num {
+    font-weight: 700; font-size: 12px;
+    display: inline-block; min-width: 18px;
+  }
+  .phase .label { font-weight: 600; }
+  .phase .desc { color: #555; display: block; margin-top: 2px; padding-left: 2px; }
+
+  .ph-blue   { background: #e3f2fd; border-left: 3px solid #42a5f5; }
+  .ph-green  { background: #e8f5e9; border-left: 3px solid #66bb6a; }
+  .ph-yellow { background: #fff8e1; border-left: 3px solid #ffca28; }
+  .ph-purple { background: #f3e5f5; border-left: 3px solid #ab47bc; }
+  .ph-red    { background: #fce4ec; border-left: 3px solid #ef5350; }
+  .ph-orange { background: #fff3e0; border-left: 3px solid #ffa726; }
+  .ph-teal   { background: #e0f2f1; border-left: 3px solid #26a69a; }
+
+  /* ── Arrow connector ── */
+  .arrow {
+    text-align: center; font-size: 16px; color: #aaa;
+    margin: 2px 0; line-height: 1;
+  }
+  .arrow-label {
+    font-size: 10px; color: #888; font-style: italic;
+    text-align: center; margin: -2px 0 2px;
+  }
+
+  /* ── Phase section headers ── */
+  .section-header {
+    font-size: 11px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.8px; padding: 6px 10px; margin: 8px 0 6px;
+    border-radius: 5px; text-align: center;
+  }
+  .sh-impl { background: #e8f5e9; color: #2e7d32; }
+  .sh-gate { background: #fff3e0; color: #e65100; }
+  .sh-post { background: #f3e5f5; color: #7b1fa2; }
+
+  /* ── List items ── */
+  .item {
+    font-size: 12px; padding: 5px 8px; margin: 3px 0;
+    border-radius: 5px; background: #f9f9f9;
+    border: 1px solid #eee;
+  }
+  .item b { font-weight: 600; }
+
+  .skill-item {
+    font-size: 11.5px; padding: 4px 8px; margin: 2px 0;
+    border-radius: 5px; font-family: 'SF Mono', 'Fira Code', monospace;
+    font-weight: 500;
+  }
+  .sk-dev   { background: #e8f5e9; color: #2e7d32; border: 1px solid #c8e6c9; }
+  .sk-plan  { background: #e3f2fd; color: #1565c0; border: 1px solid #bbdefb; }
+  .sk-ops   { background: #fff3e0; color: #e65100; border: 1px solid #ffe0b2; }
+  .sk-sim   { background: #fce4ec; color: #c62828; border: 1px solid #f8bbd0; }
+  .sk-meta  { background: #f3e5f5; color: #7b1fa2; border: 1px solid #e1bee7; }
+
+  /* ── Retry badge ── */
+  .retry {
+    display: inline-block; font-size: 9px; padding: 1px 6px;
+    border-radius: 8px; background: #fff3e0; color: #e65100;
+    border: 1px solid #ffe0b2; font-weight: 600; margin-left: 4px;
+  }
+
+  /* ── Status dot ── */
+  .st { font-size: 10px; margin-left: 3px; }
+  .st-built { color: #1a7f37; }
+  .st-partial { color: #9a6700; }
+  .st-planned { color: #bbb; }
+
+  /* ── Bottom row ── */
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 16px;
+    margin-top: 16px;
+  }
+
+  /* ── Learning ladder ── */
+  .ladder {
+    display: flex; gap: 0; align-items: stretch;
+  }
+  .ladder-step {
+    flex: 1; padding: 8px 10px; font-size: 11px;
+    text-align: center; line-height: 1.4;
+    border: 1px solid #ddd;
+  }
+  .ladder-step:first-child { border-radius: 6px 0 0 6px; }
+  .ladder-step:last-child  { border-radius: 0 6px 6px 0; }
+  .l1 { background: #e8f5e9; }
+  .l2 { background: #fff8e1; }
+  .l3 { background: #fce4ec; }
+  .ladder-arrow { display: flex; align-items: center; font-size: 16px; color: #aaa; padding: 0 2px; }
+
+  /* ── Hook list ── */
+  .hook-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  }
+  .hook-item {
+    font-size: 10.5px; padding: 4px 6px; border-radius: 4px;
+    background: #f5f5f5; border: 1px solid #e0e0e0;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+  }
+
+  /* ── Footer ── */
+  .footer {
+    text-align: center; margin-top: 24px;
+    font-size: 11px; color: #999; font-style: italic;
+  }
+
+  /* ── Dashed connector ── */
+  .connector {
+    border-left: 2px dashed #ccc;
+    height: 16px; margin-left: 50%;
+  }
+
+  /* ── Small text ── */
+  .sm { font-size: 10.5px; color: #777; }
+  .mono { font-family: 'SF Mono', 'Fira Code', monospace; font-size: 11px; }
+</style>
+</head>
+<body>
+
+<!-- ════════ TITLE ════════ -->
+<div class="title-block">
+  <h1>Agent-Native Repository &mdash; How It Works</h1>
+  <div class="subtitle">Humans Steer &rarr; Agents Execute &rarr; Quality Enforced Mechanically</div>
+</div>
+<div class="legend">
+  <span><span class="leg-built">&#9632;</span> BUILT</span>
+  <span><span class="leg-partial">&#9640;</span> PARTIAL</span>
+  <span><span class="leg-planned">&#9633;</span> PLANNED</span>
+</div>
+
+<!-- ════════ MAIN GRID ════════ -->
+<div class="grid">
+
+  <!-- ──── COL 1: HUMAN (Steer) ──── -->
+  <div>
+    <div class="card green">
+      <h2>HUMAN (Steer)</h2>
+      <div class="item"><b>Write Exec Plans</b><br><span class="sm">Feature specs &rarr; phased plans</span></div>
+      <div class="item"><b>Write Prompts</b><br><span class="sm">Bug fixes, features, chores</span></div>
+      <div class="item"><b>Click Merge</b><br><span class="sm">&lt; 30 seconds per PR</span></div>
+      <div class="item"><b>Review &lt;10% PRs</b><br><span class="sm">Trust calibration period</span></div>
+    </div>
+
+    <div style="height:12px"></div>
+
+    <div class="card grey" style="font-size:12px;">
+      <h2>Concurrency <span class="st st-built">&#9632;</span></h2>
+      <div class="item"><b>Worktree Isolation</b><br><span class="sm">EnterWorktree + git-worktree skill</span></div>
+      <div class="item"><b>Service-Level Locks</b><br><span class="sm">lock.sh &mdash; PID-based</span></div>
+      <div class="item"><b>Task Dispatcher</b><br><span class="sm">dispatch.sh &mdash; 2-6 agents</span></div>
+      <div class="item"><b>Status Dashboard</b><br><span class="sm">status.sh &mdash; active/queued/done</span></div>
+    </div>
+
+    <div style="height:12px"></div>
+
+    <div class="card teal" style="font-size:12px;">
+      <h2>2 QA Agents <span class="st st-built">&#9632;</span></h2>
+      <div class="item"><b>iOS QA Engineer</b><br><span class="sm">iphone-sim + accessibility</span></div>
+      <div class="item"><b>Android QA Engineer</b><br><span class="sm">android-sim + UI hierarchy</span></div>
+    </div>
+  </div>
+
+  <!-- ──── COL 2: AGENT (Execute) — Ralph Wiggum Loop ──── -->
+  <div>
+    <div class="card blue">
+      <h2>AGENT (Execute) &mdash; Ralph Wiggum Loop</h2>
+
+      <div class="section-header sh-impl">Phase A: Implementation</div>
+
+      <div class="phase ph-blue">
+        <span class="num">0.</span> <span class="label">Load Context</span>
+        <span class="desc">AGENTS.md &rarr; manifest &rarr; CONTEXT.md</span>
+      </div>
+      <div class="arrow">&darr;</div>
+
+      <div class="phase ph-green">
+        <span class="num">0.5</span> <span class="label">Impact Assessment</span>
+        <span class="desc">Business flow mapping, arch boundaries, risk (L/M/H)</span>
+      </div>
+      <div class="arrow">&darr;</div>
+
+      <div class="phase ph-green">
+        <span class="num">1.</span> <span class="label">Characterize</span>
+        <span class="desc">Lock existing behavior with tests (@characterization)</span>
+      </div>
+      <div class="arrow">&darr;</div>
+
+      <div class="phase ph-yellow">
+        <span class="num">2.</span> <span class="label">TDD Implement</span> (invoke /tdd)
+        <span class="retry">fix &amp; retry (max 3)</span>
+        <span class="desc">Red &rarr; Green &rarr; Check &rarr; Refactor</span>
+      </div>
+
+      <div class="arrow-label">Implementation Complete</div>
+      <div class="arrow">&darr;</div>
+
+      <div class="section-header sh-gate">Phase B: Quality Gates (after implementation)</div>
+
+      <div class="phase ph-orange">
+        <span class="num">3.</span> <span class="label">/self-review (Gate 1)</span> <span class="st st-built">&#9632;</span>
+        <span class="desc">7 blocking checks + 4 warnings</span>
+      </div>
+      <div class="arrow">&darr;</div>
+
+      <div class="phase ph-orange">
+        <span class="num">4.</span> <span class="label">/agent-review (Gate 2)</span> <span class="st st-built">&#9632;</span>
+        <span class="retry">fix &amp; retry (max 3)</span>
+        <span class="desc">Architecture, tests, docs, code quality</span>
+      </div>
+      <div class="arrow">&darr;</div>
+
+      <div class="phase ph-orange">
+        <span class="num">5.</span> <span class="label">PR Code Review (Gate 3)</span> <span class="st st-partial">&#9640;</span>
+        <span class="desc">review-branch.sh (script, not skill)</span>
+      </div>
+
+      <div class="arrow-label">All Gates Pass</div>
+      <div class="arrow">&darr;</div>
+
+      <div class="section-header sh-post">Phase C: Close Out</div>
+
+      <div class="phase ph-purple">
+        <span class="num">6.</span> <span class="label">Summary Report</span> <span class="st st-built">&#9632;</span>
+        <span class="desc">SELF-REVIEW (7/7) + AGENT REVIEW (APPROVED)<br>PR REVIEW VERDICT + commits + coverage</span>
+      </div>
+      <div class="arrow">&darr;</div>
+
+      <div class="phase ph-purple">
+        <span class="num">7.</span> <span class="label">Retrospective</span> <span class="st st-built">&#9632;</span>
+        <span class="desc">Compound learnings &rarr; promotion ladder<br>(mandatory &mdash; runs even if task failed)</span>
+      </div>
+      <div class="arrow">&darr;</div>
+
+      <div class="phase ph-teal">
+        <span class="num">8.</span> <span class="label">Handoff to Human</span> <span class="st st-planned">&#9633;</span>
+        <span class="desc">SSH push &rarr; PR link &rarr; macOS notification</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ──── COL 3: Knowledge Hierarchy ──── -->
+  <div>
+    <div class="card purple">
+      <h2>Knowledge Hierarchy <span class="st st-built">&#9632;</span></h2>
+      <p class="sm" style="margin-bottom:8px;">Progressive disclosure of context</p>
+
+      <div class="phase ph-purple" style="margin-bottom:4px;">
+        <b>AGENTS.md</b><br>
+        <span class="sm">~140 lines &mdash; map, not manual<br>35 sub-repos x 7 domains</span>
+      </div>
+      <div class="phase ph-purple" style="margin-bottom:4px;">
+        <b>repo-manifest.yaml</b><br>
+        <span class="sm">35 sub-repos x 7 domains</span>
+      </div>
+      <div class="phase ph-purple" style="margin-bottom:4px;">
+        <b>CONTEXT.md</b> (per service)<br>
+        <span class="sm">~40 lines each, auto-generated</span>
+      </div>
+      <div class="phase ph-purple" style="margin-bottom:4px;">
+        <b>docs/</b><br>
+        <span class="sm">design-docs, exec-plans, refs</span>
+      </div>
+      <div class="phase ph-purple" style="margin-bottom:4px;">
+        <b>GOLDEN_PRINCIPLES.md</b><br>
+        <span class="sm">10 mechanical rules (GP-1..GP-10)</span>
+      </div>
+    </div>
+
+    <div style="height:12px"></div>
+
+    <div class="card orange">
+      <h2>8 Hooks (Auto-Enforcement) <span class="st st-built">&#9632;</span></h2>
+      <div class="hook-grid">
+        <div class="hook-item">shaping-persistence</div>
+        <div class="hook-item">plan-activation</div>
+        <div class="hook-item">review-enforcement</div>
+        <div class="hook-item">pre-commit-test-gate</div>
+        <div class="hook-item">plugin-test-guard</div>
+        <div class="hook-item">skill-change-nudge</div>
+        <div class="hook-item">test-coverage-check</div>
+        <div class="hook-item">pre-commit-test</div>
+      </div>
+      <p class="sm" style="margin-top:6px;">Registered on: PreToolUse, PostToolUse, UserPromptSubmit, Stop</p>
+    </div>
+
+    <div style="height:12px"></div>
+
+    <div class="card red">
+      <h2>5-Layer Quality Gate Stack</h2>
+      <div class="phase ph-green" style="margin-bottom:3px;"><b>G1</b> Self-Review (local) <span class="st st-built">&#9632;</span></div>
+      <div class="phase ph-green" style="margin-bottom:3px;"><b>G2</b> Agent Review (local) <span class="st st-built">&#9632;</span></div>
+      <div class="phase ph-orange" style="margin-bottom:3px;"><b>G3</b> PR Code Review &mdash; script <span class="st st-partial">&#9640;</span></div>
+      <div class="phase ph-orange" style="margin-bottom:3px;"><b>G4</b> CI Pipeline (remote) <span class="st st-planned">&#9633;</span></div>
+      <div class="phase ph-orange" style="margin-bottom:0;"><b>G5</b> Bitbucket Merge Checks <span class="st st-planned">&#9633;</span></div>
+    </div>
+  </div>
+
+  <!-- ──── COL 4: Skills + Scripts ──── -->
+  <div>
+    <div class="card teal">
+      <h2>23 Agent Skills <span class="st st-built">&#9632;</span></h2>
+      <p class="sm" style="margin-bottom:6px; font-weight:600;">Core Dev Loop</p>
+      <div class="skill-item sk-dev">/ralph-wiggum-loop</div>
+      <div class="skill-item sk-dev">/tdd</div>
+      <div class="skill-item sk-dev">/self-review</div>
+      <div class="skill-item sk-dev">/agent-review</div>
+
+      <p class="sm" style="margin:8px 0 4px; font-weight:600;">Planning &amp; Design</p>
+      <div class="skill-item sk-plan">/create-exec-plan</div>
+      <div class="skill-item sk-plan">/execute-plan-phase</div>
+      <div class="skill-item sk-plan">/planning-task</div>
+      <div class="skill-item sk-plan">/shaping</div>
+      <div class="skill-item sk-plan">/breadboarding</div>
+      <div class="skill-item sk-plan">/breadboard-reflection</div>
+
+      <p class="sm" style="margin:8px 0 4px; font-weight:600;">Maintenance &amp; Ops</p>
+      <div class="skill-item sk-ops">/gc /doc-gardening</div>
+      <div class="skill-item sk-ops">/boot-and-validate</div>
+      <div class="skill-item sk-ops">/query-logs /query-metrics</div>
+      <div class="skill-item sk-ops">/commit-to-subrepo</div>
+      <div class="skill-item sk-ops">/bootstrap-agent-native</div>
+
+      <p class="sm" style="margin:8px 0 4px; font-weight:600;">Mobile Sim &amp; QA</p>
+      <div class="skill-item sk-sim">/iphone-sim /iphone-sim-setup</div>
+      <div class="skill-item sk-sim">/android-sim /android-sim-setup</div>
+
+      <p class="sm" style="margin:8px 0 4px; font-weight:600;">Meta / Advanced</p>
+      <div class="skill-item sk-meta">/bug-hunt</div>
+      <div class="skill-item sk-meta">/self-evolve</div>
+    </div>
+
+    <div style="height:12px"></div>
+
+    <div class="card grey">
+      <h2>Scripts &amp; Infra</h2>
+      <div class="item"><b>bootstrap-agent-native.py</b><br><span class="sm">Repo scanner + generator</span></div>
+      <div class="item"><b>review-branch.sh</b><br><span class="sm">PR code review gate</span></div>
+      <div class="item"><b>check-git-scope.sh</b><br><span class="sm">Identify git scope for files</span></div>
+      <div class="item"><b>multi-repo-apply.sh</b><br><span class="sm">Create branches across sub-repos</span></div>
+      <div class="item"><b>sync-latest.sh</b><br><span class="sm">Sync repos to latest master</span></div>
+    </div>
+  </div>
+
+</div><!-- /grid -->
+
+<!-- ════════ BOTTOM ROW ════════ -->
+<div class="bottom-grid">
+
+  <!-- Compound Learning Loop -->
+  <div class="card green">
+    <h2>Compound Learning Loop <span class="st st-built">&#9632;</span></h2>
+    <div class="ladder">
+      <div class="ladder-step l1">
+        <b>1st occurrence</b><br>
+        <span class="sm">auto-memory (MEMORY.md)<br>+ docs/solutions/</span>
+      </div>
+      <div class="ladder-arrow">&rarr;</div>
+      <div class="ladder-step l2">
+        <b>2nd occurrence</b><br>
+        <span class="sm">CLAUDE.md rules</span>
+      </div>
+      <div class="ladder-arrow">&rarr;</div>
+      <div class="ladder-step l3">
+        <b>3rd+ occurrence</b><br>
+        <span class="sm">Hookify + Hooks</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Weekly Cron -->
+  <div class="card orange">
+    <h2>Weekly Cron (Entropy Mgmt) <span class="st st-partial">&#9640;</span></h2>
+    <p class="sm" style="margin-bottom:6px;">Make targets exist, no scheduler yet</p>
+    <div class="item">GC Scan (golden principles, dead code)</div>
+    <div class="item">Doc Gardening (broken links, stale refs)</div>
+    <div class="item">Quality Score Updates (per domain)</div>
+  </div>
+
+  <!-- Sub-Repos -->
+  <div class="card blue">
+    <h2>35 Sub-Repos x 7 Domains <span class="st st-built">&#9632;</span></h2>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px; font-size:12px;">
+      <div class="item">backend-services/ (9)</div>
+      <div class="item">mobile-sdks/ (8)</div>
+      <div class="item">regional-services/ (5)</div>
+      <div class="item">infrastructure/ (11)</div>
+      <div class="item">analytics-pipeline/ (4)</div>
+      <div class="item">observability/ (3)</div>
+      <div class="item" style="grid-column: span 2; text-align:center;">data-platform/ (3)</div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ════════ FOOTER ════════ -->
+<div class="footer">
+  ANR Plugin v1.6.2 &mdash; 23 skills, 8 hooks, 2 QA agents, 5 scripts &mdash; March 2026
+</div>
+
+</body>
+</html>

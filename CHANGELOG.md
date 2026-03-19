@@ -16,6 +16,18 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.6.3] - 2026-03-19
+
+### Added
+
+- **Multi-repo git scope check in RWL Phase 4** — runs `check-git-scope.sh --list-dirty` before committing, enforces per-sub-repo commit sequences
+- **Cross-repo review strategy in RWL Phase 5** — reviews run per sub-repo independently; passing repos proceed without waiting for failing ones
+- **Repo Mapping in shaping** — after slicing, maps N-affordances to sub-repos via `repo-manifest.yaml`; adds Repos column to slice summary table
+- **Multi-repo awareness in execute-plan-phase** — Step 3b creates feature branches via `multi-repo-apply.sh`; Step 4 commits per git scope
+- **Workflow diagram v2** — updated HTML infographic at `docs/anr-workflow-v2.html` reflecting v1.6.2 state (23 skills, 8 hooks, 2 QA agents)
+
+---
+
 ## [1.6.2] - 2026-03-19
 
 ### Added

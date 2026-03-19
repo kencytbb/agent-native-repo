@@ -187,6 +187,24 @@ class TestShapingSkill:
         test_pos = body.find("test cases")
         assert slice_pos < test_pos, "Test case generation should come after slicing"
 
+    # --- Repo Mapping (monorepo) ---
+
+    def test_shaping_repo_mapping(self, shaping_dir):
+        body = parse_body(shaping_dir)
+        assert "Repo Mapping" in body, "Shaping should have Repo Mapping section"
+        assert "repo-manifest.yaml" in body, "Repo Mapping should reference repo-manifest.yaml"
+
+    def test_shaping_repo_mapping_repos_column(self, shaping_dir):
+        body = parse_body(shaping_dir)
+        assert "Repos" in body, "Slice summary table should have Repos column"
+
+    def test_shaping_repo_mapping_after_slicing_before_test_auto_gen(self, shaping_dir):
+        body = parse_body(shaping_dir).lower()
+        slice_pos = body.find("slicing")
+        repo_pos = body.find("### repo mapping")
+        test_pos = body.find("test case auto")
+        assert slice_pos < repo_pos < test_pos, "Repo Mapping must be after Slicing but before Test Case Auto-Generation"
+
 
 # ---------------------------------------------------------------------------
 # Breadboarding Skill
@@ -281,6 +299,83 @@ class TestRalphWiggumLoopSkill:
         phase25_pos = body.find("## Phase 2.5")
         phase3_pos = body.find("## Phase 3: Pre-Commit")
         assert phase2_pos < phase25_pos < phase3_pos, "Phase 2.5 must be between Phase 2 and Phase 3"
+
+    # --- Multi-repo git scope in Phase 4 ---
+
+    def test_ralph_wiggum_phase4_git_scope_check(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "check-git-scope.sh" in body, "Phase 4 should use check-git-scope.sh"
+        assert "Identify git scopes" in body, "Phase 4 should identify git scopes before committing"
+
+    def test_ralph_wiggum_phase4_per_subrepo_commits(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "For each affected sub-repo" in body, "Phase 4 should commit per sub-repo"
+
+    def test_ralph_wiggum_phase4_no_root_git_add(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "Never `git add -A` or `git add .` from the workspace root" in body
+
+    def test_ralph_wiggum_phase4_scope_before_commit(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        scope_pos = body.find("Identify git scopes")
+        # Find the specific commit instruction in Phase 4, not earlier context
+        commit_pos = body.find("**For each affected sub-repo**")
+        assert scope_pos < commit_pos, "Git scope check must come before commit sequence"
+
+    # --- Cross-repo review strategy in Phase 5 ---
+
+    def test_ralph_wiggum_cross_repo_review(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "Cross-repo review strategy" in body, "Phase 5 should define cross-repo review strategy"
+
+    def test_ralph_wiggum_independent_repo_reviews(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "each repo proceeds independently" in body
+        assert "Do NOT hold back the passing repo" in body
+
+
+# ---------------------------------------------------------------------------
+# Execute Plan Phase Skill
+# ---------------------------------------------------------------------------
+
+class TestExecutePlanPhaseSkill:
+
+    @pytest.fixture
+    def epp_dir(self):
+        d = SKILLS_DIR / "execute-plan-phase"
+        if not d.exists():
+            pytest.skip("execute-plan-phase skill not found")
+        return d
+
+    def test_execute_plan_phase_exists(self, epp_dir):
+        assert (epp_dir / "SKILL.md").exists()
+
+    def test_execute_plan_phase_name(self, epp_dir):
+        fm = parse_frontmatter(epp_dir)
+        assert fm["name"] == "execute-plan-phase"
+
+    def test_execute_plan_phase_step_3b_branch_setup(self, epp_dir):
+        body = parse_body(epp_dir)
+        assert "Step 3b" in body, "Should have Step 3b for multi-repo branch setup"
+        assert "multi-repo-apply.sh" in body, "Step 3b should use multi-repo-apply.sh"
+
+    def test_execute_plan_phase_same_branch_name(self, epp_dir):
+        body = parse_body(epp_dir)
+        assert "same branch name" in body, "Should use same branch name across repos"
+
+    def test_execute_plan_phase_skip_single_repo(self, epp_dir):
+        body = parse_body(epp_dir)
+        assert "Skip this step" in body, "Step 3b should be skippable for single-repo"
+
+    def test_execute_plan_phase_git_scope_commits(self, epp_dir):
+        body = parse_body(epp_dir)
+        assert "check-git-scope.sh" in body, "Step 4 should use check-git-scope.sh"
+
+    def test_execute_plan_phase_step_3b_before_step_4(self, epp_dir):
+        body = parse_body(epp_dir)
+        step3b_pos = body.find("Step 3b")
+        step4_pos = body.find("Step 4: Implement")
+        assert step3b_pos < step4_pos, "Step 3b must come before Step 4"
 
 
 # ---------------------------------------------------------------------------

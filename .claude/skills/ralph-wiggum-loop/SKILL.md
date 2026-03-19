@@ -723,12 +723,27 @@ VISUAL QA REPORT:
 
 After all pre-commit quality gates pass, create clean commits.
 
+### Step 0: Identify git scopes (multi-repo)
+
+Before committing anything, classify every changed file by git scope:
+
+```bash
+scripts/check-git-scope.sh --list-dirty
+```
+
+This outputs which files belong to which git repo (workspace vs each sub-repo). **Group all subsequent commits by scope** — never mix files from different git repos in one commit.
+
+If the task touches multiple sub-repos, you will produce **separate commit sequences per sub-repo** (each gets its own test-then-feat commits). Process one sub-repo at a time.
+
 ### Commit sequence (TDD compliance)
 
 **Test files MUST be committed before implementation files.** This is the only check that requires commits.
 
+**For each affected sub-repo** (cd into the sub-repo directory first):
+
 1. **Stage and commit test files first**:
    ```bash
+   cd <domain>/<repo-name>
    git add <test-files>
    git commit -m "test(<scope>): <description of what tests cover>"
    ```
@@ -744,6 +759,12 @@ After all pre-commit quality gates pass, create clean commits.
    git add <formatted-files>
    git commit -m "style(<scope>): <description>"
    ```
+
+**Rules for multi-repo commits:**
+- Never `git add -A` or `git add .` from the workspace root — this adds gitlinks
+- Always `cd` into the sub-repo before staging/committing
+- Use `scripts/check-git-scope.sh <file>` if unsure which repo owns a file
+- Workspace-level files (docs/, scripts/, Makefile) get their own separate commit from the workspace root
 
 ### Commit message conventions
 
@@ -794,6 +815,31 @@ The review agent:
 - Maximum 3 iterations at this gate
 - Each iteration appends to the review file (audit trail preserved)
 - If still CHANGES_REQUESTED after 3 iterations → proceed to Phase 6 with escalation flag
+
+### Cross-repo review strategy (multi-repo tasks)
+
+When a task touches multiple sub-repos, run reviews **per sub-repo** — each repo gets its own agent-review and PR code review pass:
+
+```bash
+# Review repo A
+scripts/agent/review-branch.sh --repo-dir backend-services/svc-a --dest master --iteration 1
+# Review repo B
+scripts/agent/review-branch.sh --repo-dir data-platform/svc-b --dest master --iteration 1
+```
+
+**If review fails on one repo but passes on another:**
+
+1. Fix the failing repo's issues and re-review (up to 3 iterations per repo)
+2. Do NOT hold back the passing repo — each repo proceeds independently through Phase 5
+3. If one repo is stuck after 3 iterations, escalate that repo only — the other repo can still proceed to Phase 8 (handoff)
+4. Note the split status in the Phase 6 summary report:
+   ```
+   --- POST-COMMIT REVIEW (Phase 5) ---
+   backend-services/svc-a: APPROVED (iteration 1/3)
+   data-platform/svc-b: ESCALATION (iteration 3/3, 2 unresolved findings)
+   ```
+
+**Rationale**: Sub-repos have independent Bitbucket remotes and independent PRs. There is no cross-repo atomic merge — each PR is merged separately. Holding one repo hostage because another failed review creates unnecessary delay.
 
 ## Phase 6: Summary Report
 

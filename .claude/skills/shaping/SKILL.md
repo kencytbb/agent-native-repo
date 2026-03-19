@@ -586,6 +586,28 @@ After a shape is breadboarded, slice it into vertical implementation increments.
 - **Slices doc** — slice definitions, per-slice affordance tables, sliced breadboard
 - **Slice plans** — individual implementation plans (V1-plan.md, V2-plan.md, etc.)
 
+### Repo Mapping (monorepo only)
+
+After slicing, map each slice to the sub-repos it touches. This bridges the gap between shaping (which thinks in affordances) and RWL (which thinks in git repos).
+
+**How to map:** For each slice, look at its N-affordances (code affordances). Each N lives in a specific component/service. Cross-reference with `repo-manifest.yaml` to find which sub-repo owns that component.
+
+Add a **Repos** row to the slice summary table:
+
+```markdown
+| # | Slice | Mechanism | Repos | Demo |
+|---|-------|-----------|-------|------|
+| V1 | Core display | F1, F4, F6 | backend-services/svc-a | "Widget shows real data" |
+| V2 | Search works | F3 | backend-services/svc-a, mobile-sdks/ios-app | "Type to filter" |
+```
+
+**Why this matters:**
+- RWL Phase 0 uses this to know which branches to create (`multi-repo-apply.sh`)
+- RWL Phase 4 uses this to know which sub-repos need separate commit sequences
+- Slices that touch 2+ repos are higher risk — flag them for the human during review
+
+**Skip this step** if the project is a single-repo (no `repo-manifest.yaml`).
+
 ## Test Case Auto-Generation
 
 After slicing, the agent **automatically generates test cases** for each slice. The human reviews — they do not write test cases manually. The agent derives test cases from shaping artifacts it already has: R, fit checks, breadboard affordances, and wiring.
