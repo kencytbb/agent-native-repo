@@ -16,6 +16,24 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.6.2] - 2026-03-19
+
+### Added
+
+- **Auto-generated test cases** in shaping skill — agent derives test cases from breadboard affordances, wiring, and requirements after slicing
+  - Detects scenario type from breadboard: BE only, BE+FE, FE only
+  - 13 test types: API, Unit, Integration, Contract, UI, Navigation, Accessibility, Regression, Backward compat, E2E, Edge case, Data integrity, Performance
+  - Platform-agnostic FE (Web, Mobile, Desktop)
+  - Methodology-neutral test specifications (not BDD, not TDD)
+  - Optional — user can skip test case generation
+- **RWL Step D** — loads shaping test case tables from slice docs and routes to phases
+  - Regression/backward compat → Phase 1 as scope guides
+  - New behavior tests → Phase 2 as acceptance criteria
+  - E2E/accessibility/performance → Phase 3 quality gate
+- **RWL Phase 2.5: Shaping Test Coverage Check** — mandatory when shaping test cases exist, produces coverage table mapping every shaping TC to real test(s), flags gaps before Phase 3
+
+---
+
 ## [1.6.1] - 2026-03-18
 
 ### Added
