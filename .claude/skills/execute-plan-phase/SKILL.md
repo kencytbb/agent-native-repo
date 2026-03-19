@@ -109,7 +109,7 @@ Detected by: presence of slice patterns. Look for ANY of these indicators:
 
 1. **Slices grid** (most common) — markdown table with cells like:
    ```
-   | **[V1: TITLE](./v1-plan.md)**<br>⏳ PENDING<br><br>• scope item 1<br>• scope item 2<br><br>*Demo: description* |
+   | **[V1: TITLE](v1-plan.md)**<br>⏳ PENDING<br><br>• scope item 1<br>• scope item 2<br><br>*Demo: description* |
    ```
    Parse: title from `**V1: TITLE**` or `**[V1: TITLE](...)**`, scope items from `• ` bullets, demo from `*Demo: ...*`, status from `✅`/`⏳`.
 
@@ -176,6 +176,19 @@ Read context files **only if they exist** — do not fail if they're missing:
 
 **This means the skill works in ANY repo** — agent-native repos get richer context, regular repos still execute fine.
 
+## Step 3b: Branch Setup (multi-repo)
+
+If `repo-manifest.yaml` exists and the phase deliverables touch multiple sub-repos:
+
+1. **Identify affected repos** from the deliverables and the phase's Repos row (if present from shaping)
+2. **Create feature branches** in all affected sub-repos before writing any code:
+   ```bash
+   scripts/multi-repo-apply.sh --branch feat/<plan-slug>-phase<N> --repos "<domain/repo1> <domain/repo2>"
+   ```
+3. Use the **same branch name** across all affected repos
+
+**Skip this step** for single-repo projects or if no `repo-manifest.yaml` exists.
+
 ## Step 4: Implement Each Deliverable
 
 For each unchecked `- [ ]` deliverable in the phase:
@@ -185,10 +198,19 @@ For each unchecked `- [ ]` deliverable in the phase:
 3. **Write tests FIRST** (TDD red-green-refactor) — write a failing test that specifies the expected behavior
 4. **Implement** minimal code to make the test pass (green), then refactor
 5. **Check the deliverable box** `- [x]` in the plan/shaping file
-6. **Commit** with conventional message:
+6. **Commit per git scope** — classify changed files and commit to the correct repo:
+   ```bash
+   # Identify which repo owns each file
+   scripts/check-git-scope.sh --list-dirty
+
+   # Commit to each sub-repo separately
+   cd <domain>/<repo-name>
+   git add <test-files>
+   git commit -m "test(<scope>): <deliverable description>"
+   git add <source-files>
+   git commit -m "feat(<scope>): <deliverable description>"
    ```
-   feat(<scope>): <deliverable description>
-   ```
+   Never mix files from different git repos in one commit. If `check-git-scope.sh` is not available (non-monorepo), commit normally from the project root.
 
 Work through deliverables sequentially. After each one, update the source file to mark it done.
 
