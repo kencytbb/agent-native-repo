@@ -145,6 +145,48 @@ class TestShapingSkill:
         body = parse_body(shaping_dir)
         assert "fit" in body.lower()
 
+    def test_shaping_has_test_case_auto_generation(self, shaping_dir):
+        body = parse_body(shaping_dir)
+        assert "auto-generat" in body.lower(), "Shaping should describe test case auto-generation"
+
+    def test_shaping_detects_scenario_types(self, shaping_dir):
+        body = parse_body(shaping_dir)
+        for scenario in ["BE only", "BE + FE", "FE only"]:
+            assert scenario in body, f"Missing scenario type: {scenario}"
+
+    def test_shaping_has_13_test_types(self, shaping_dir):
+        body = parse_body(shaping_dir)
+        test_types = [
+            "API", "Unit", "Integration", "Contract", "UI", "Navigation",
+            "Accessibility", "Regression", "Backward", "E2E", "Edge",
+            "Data integrity", "Performance",
+        ]
+        missing = [t for t in test_types if t.lower() not in body.lower()]
+        assert not missing, f"Missing test types: {missing}"
+
+    def test_shaping_test_cases_are_methodology_neutral(self, shaping_dir):
+        body = parse_body(shaping_dir)
+        assert "test specification" in body.lower(), "Test cases should be methodology-neutral specifications"
+
+    def test_shaping_fe_is_platform_agnostic(self, shaping_dir):
+        body = parse_body(shaping_dir)
+        for platform in ["Web", "Mobile", "Desktop"]:
+            assert platform in body, f"FE should mention platform: {platform}"
+
+    def test_shaping_test_generation_is_optional(self, shaping_dir):
+        body = parse_body(shaping_dir).lower()
+        assert "skip" in body, "Test generation should be optional (skippable)"
+
+    def test_shaping_test_cases_have_derived_from(self, shaping_dir):
+        body = parse_body(shaping_dir)
+        assert "Derived From" in body, "Test case table should have Derived From column"
+
+    def test_shaping_test_cases_after_slicing(self, shaping_dir):
+        body = parse_body(shaping_dir).lower()
+        slice_pos = body.find("slicing")
+        test_pos = body.find("test cases")
+        assert slice_pos < test_pos, "Test case generation should come after slicing"
+
 
 # ---------------------------------------------------------------------------
 # Breadboarding Skill
@@ -198,6 +240,47 @@ class TestRalphWiggumLoopSkill:
     def test_ralph_wiggum_references_agent_review(self, rwl_dir):
         body = parse_body(rwl_dir)
         assert "agent-review" in body.lower()
+
+    def test_ralph_wiggum_has_step_d_load_test_cases(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "Step D" in body, "RWL should have Step D for loading shaping test cases"
+
+    def test_ralph_wiggum_routes_regression_to_phase1(self, rwl_dir):
+        body = parse_body(rwl_dir).lower()
+        assert "scope guide" in body, "Regression tests should serve as scope guides in Phase 1"
+
+    def test_ralph_wiggum_routes_new_behavior_to_phase2(self, rwl_dir):
+        body = parse_body(rwl_dir).lower()
+        assert "acceptance criteria" in body, "New behavior tests should be acceptance criteria in Phase 2"
+
+    def test_ralph_wiggum_has_phase_2_5(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "Phase 2.5" in body, "RWL should have Phase 2.5 coverage check"
+        assert "Shaping Test Coverage Check" in body
+
+    def test_ralph_wiggum_phase_2_5_mandatory_with_shaping(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "Mandatory when shaping test cases exist" in body
+
+    def test_ralph_wiggum_phase_2_5_skip_without_shaping(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "Skip when no shaping test cases" in body
+
+    def test_ralph_wiggum_phase_2_5_flags_gaps(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        assert "Flag gaps" in body, "Phase 2.5 should flag coverage gaps"
+        assert "GAP" in body, "Phase 2.5 should show GAP status for uncovered test cases"
+
+    def test_ralph_wiggum_fallback_without_shaping(self, rwl_dir):
+        body = parse_body(rwl_dir).lower()
+        assert "falls back" in body, "RWL should fall back to normal behavior without shaping test cases"
+
+    def test_ralph_wiggum_phase_2_5_ordering(self, rwl_dir):
+        body = parse_body(rwl_dir)
+        phase2_pos = body.find("## Phase 2: TDD")
+        phase25_pos = body.find("## Phase 2.5")
+        phase3_pos = body.find("## Phase 3: Pre-Commit")
+        assert phase2_pos < phase25_pos < phase3_pos, "Phase 2.5 must be between Phase 2 and Phase 3"
 
 
 # ---------------------------------------------------------------------------
