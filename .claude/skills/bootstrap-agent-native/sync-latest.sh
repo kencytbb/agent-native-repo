@@ -10,7 +10,7 @@
 #   1. Detect repo structure (monorepo with sub-repos, single repo, flat repo)
 #   2. For each repo: stash or commit uncommitted changes (so nothing is lost)
 #   3. Checkout master branch
-#   4. Pull latest code from origin
+#   4. Pull latest code from remote (default: bitbucket)
 #   5. Report status
 #
 # Exit codes:
@@ -20,12 +20,15 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-WORKSPACE_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# Default workspace root: use current working directory (caller's repo)
+# Can be overridden with --workspace flag
+WORKSPACE_ROOT="$(pwd)"
 
 # ── Defaults ──────────────────────────────────────────────
 DRY_RUN=false
 SPECIFIC_REPO=""
 MAIN_BRANCH="master"
+REMOTE_NAME="bitbucket"
 
 # ── Parse arguments ───────────────────────────────────────
 usage() {
@@ -36,6 +39,8 @@ Options:
   --dry-run          Show what would happen without making changes
   --repo <path>      Sync only a specific sub-repo (relative to workspace root)
   --branch <name>    Main branch name (default: master)
+  --remote <name>    Remote name (default: bitbucket)
+  --workspace <path> Workspace root directory (default: current directory)
   -h, --help         Show this help
 
 Examples:
@@ -43,6 +48,7 @@ Examples:
   $0 --dry-run                                # Preview what would happen
   $0 --repo backend-services/my-svc           # Sync one sub-repo
   $0 --branch main                            # Use 'main' instead of 'master'
+  $0 --remote origin                          # Use 'origin' instead of 'bitbucket'
 EOF
     exit 0
 }
@@ -59,6 +65,14 @@ while [[ $# -gt 0 ]]; do
             ;;
         --branch)
             MAIN_BRANCH="$2"
+            shift 2
+            ;;
+        --remote)
+            REMOTE_NAME="$2"
+            shift 2
+            ;;
+        --workspace)
+            WORKSPACE_ROOT="$(cd "$2" && pwd)"
             shift 2
             ;;
         -h|--help)
@@ -148,16 +162,21 @@ sync_repo() {
         echo "  Already on: $MAIN_BRANCH"
     fi
 
-    # Step 3: Pull latest
-    if (cd "$repo_path" && git pull origin "$MAIN_BRANCH" 2>/dev/null); then
+    # Step 3: Pull latest (skip if no remote configured)
+    local has_remote
+    has_remote="$(cd "$repo_path" && git remote 2>/dev/null | grep -c "^${REMOTE_NAME}$" || true)"
+
+    if [[ "$has_remote" -eq 0 ]]; then
+        echo "  Pull: skipped (no remote '$REMOTE_NAME')"
+    elif (cd "$repo_path" && git pull "$REMOTE_NAME" "$MAIN_BRANCH" 2>/dev/null); then
         echo "  Pull: success"
     else
         # Try fetch + reset if pull fails (e.g., diverged history)
         echo "  Pull failed, trying fetch + reset..."
-        if (cd "$repo_path" && git fetch origin "$MAIN_BRANCH" 2>/dev/null && git reset --hard "origin/$MAIN_BRANCH" 2>/dev/null); then
+        if (cd "$repo_path" && git fetch "$REMOTE_NAME" "$MAIN_BRANCH" 2>/dev/null && git reset --hard "${REMOTE_NAME}/$MAIN_BRANCH" 2>/dev/null); then
             echo "  Fetch + reset: success"
         else
-            echo "  ERROR: failed to pull latest from origin/$MAIN_BRANCH"
+            echo "  ERROR: failed to pull latest from ${REMOTE_NAME}/$MAIN_BRANCH"
             return 1
         fi
     fi
@@ -200,7 +219,59 @@ detect_repo_type() {
 }
 
 # Find all sub-repos in a monorepo
+# Priority 1: Parse repo-manifest.yaml (accurate, lists only own_git repos)
+# Priority 2: Scan for .git directories (fallback)
 find_sub_repos() {
+    local root="$1"
+    local manifest="$root/repo-manifest.yaml"
+
+    if [[ -f "$manifest" ]]; then
+        echo "  [manifest] Using repo-manifest.yaml for repo discovery" >&2
+        parse_manifest_repos "$root" "$manifest"
+    else
+        echo "  [scan] No repo-manifest.yaml found, scanning for .git directories" >&2
+        scan_git_dirs "$root"
+    fi
+}
+
+# Parse repo-manifest.yaml to extract repo paths with own_git: true
+# Manifest structure:
+#   domains:
+#     <domain>:
+#       <service>:
+#         own_git: true
+#         ...
+parse_manifest_repos() {
+    local root="$1"
+    local manifest="$2"
+    local count=0
+
+    # Use python3 to parse YAML (available on macOS and most dev machines)
+    # Falls back to grep if python3 or PyYAML unavailable
+    if python3 -c "import yaml" 2>/dev/null; then
+        python3 -c "
+import yaml, sys
+with open('$manifest') as f:
+    data = yaml.safe_load(f)
+domains = data.get('domains', {})
+for domain, services in domains.items():
+    if not isinstance(services, dict):
+        continue
+    for svc, info in services.items():
+        if not isinstance(info, dict):
+            continue
+        if info.get('own_git', False):
+            print(f'$root/{domain}/{svc}')
+" 2>/dev/null | sort
+    else
+        # Fallback: scan .git dirs if python3/yaml unavailable
+        echo "  [manifest] python3 yaml unavailable, falling back to .git scan" >&2
+        scan_git_dirs "$root"
+    fi
+}
+
+# Fallback: scan for .git directories
+scan_git_dirs() {
     local root="$1"
 
     find "$root" -maxdepth 4 -name ".git" -type d 2>/dev/null | while read -r git_dir; do
@@ -233,56 +304,34 @@ echo ""
 
 success_count=0
 fail_count=0
-stash_count=0
 
-# If specific repo requested, only sync that one
+# ── Discover repos to sync ───────────────────────────────
+
+declare -a REPOS_TO_SYNC=()
+
 if [[ -n "$SPECIFIC_REPO" ]]; then
     repo_path="$WORKSPACE_ROOT/$SPECIFIC_REPO"
     if [[ ! -d "$repo_path/.git" ]]; then
         echo "ERROR: no git repo found at $repo_path" >&2
         exit 1
     fi
-    echo "── $SPECIFIC_REPO ──"
-    if sync_repo "$repo_path" "$SPECIFIC_REPO"; then
-        ((success_count++))
-    else
-        ((fail_count++))
-    fi
-    echo ""
+    REPOS_TO_SYNC=("$SPECIFIC_REPO|$repo_path")
 else
     case "$REPO_TYPE" in
         monorepo)
-            # Sync workspace root first
-            echo "── workspace (root) ──"
-            if sync_repo "$WORKSPACE_ROOT" "workspace"; then
-                ((success_count++))
-            else
-                ((fail_count++))
-            fi
-            echo ""
+            # Workspace root first
+            REPOS_TO_SYNC=("workspace (root)|$WORKSPACE_ROOT")
 
-            # Sync all sub-repos
+            # Discover sub-repos (from manifest or .git scan)
             while IFS= read -r repo_path; do
+                [[ -z "$repo_path" ]] && continue
                 local_label="${repo_path#$WORKSPACE_ROOT/}"
-                echo "── $local_label ──"
-                if sync_repo "$repo_path" "$local_label"; then
-                    ((success_count++))
-                else
-                    ((fail_count++))
-                fi
-                echo ""
+                REPOS_TO_SYNC+=("$local_label|$repo_path")
             done < <(find_sub_repos "$WORKSPACE_ROOT")
             ;;
 
         single|flat)
-            # Just sync the single repo
-            echo "── $(basename "$WORKSPACE_ROOT") ──"
-            if sync_repo "$WORKSPACE_ROOT" "$(basename "$WORKSPACE_ROOT")"; then
-                ((success_count++))
-            else
-                ((fail_count++))
-            fi
-            echo ""
+            REPOS_TO_SYNC=("$(basename "$WORKSPACE_ROOT")|$WORKSPACE_ROOT")
             ;;
 
         *)
@@ -291,6 +340,34 @@ else
             ;;
     esac
 fi
+
+TOTAL_REPOS=${#REPOS_TO_SYNC[@]}
+echo ""
+echo "Repos to sync: $TOTAL_REPOS"
+echo "----------------------------------------------------------------"
+for entry in "${REPOS_TO_SYNC[@]}"; do
+    label="${entry%%|*}"
+    echo "  - $label"
+done
+echo "----------------------------------------------------------------"
+echo ""
+
+# ── Sync each repo ───────────────────────────────────────
+
+current=0
+for entry in "${REPOS_TO_SYNC[@]}"; do
+    label="${entry%%|*}"
+    repo_path="${entry#*|}"
+    ((current++))
+
+    echo "── [$current/$TOTAL_REPOS] $label ──"
+    if sync_repo "$repo_path" "$label"; then
+        ((success_count++))
+    else
+        ((fail_count++))
+    fi
+    echo ""
+done
 
 # ── Summary ───────────────────────────────────────────────
 

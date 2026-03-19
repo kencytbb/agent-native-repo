@@ -10,7 +10,7 @@
 #   1. Detect repo structure (monorepo with sub-repos, single repo, flat repo)
 #   2. For each repo: stash or commit uncommitted changes (so nothing is lost)
 #   3. Checkout master branch
-#   4. Pull latest code from origin
+#   4. Pull latest code from remote (default: bitbucket)
 #   5. Report status
 #
 # Exit codes:
@@ -28,6 +28,7 @@ WORKSPACE_ROOT="$(pwd)"
 DRY_RUN=false
 SPECIFIC_REPO=""
 MAIN_BRANCH="master"
+REMOTE_NAME="bitbucket"
 
 # ── Parse arguments ───────────────────────────────────────
 usage() {
@@ -38,6 +39,7 @@ Options:
   --dry-run          Show what would happen without making changes
   --repo <path>      Sync only a specific sub-repo (relative to workspace root)
   --branch <name>    Main branch name (default: master)
+  --remote <name>    Remote name (default: bitbucket)
   --workspace <path> Workspace root directory (default: current directory)
   -h, --help         Show this help
 
@@ -46,6 +48,7 @@ Examples:
   $0 --dry-run                                # Preview what would happen
   $0 --repo backend-services/my-svc           # Sync one sub-repo
   $0 --branch main                            # Use 'main' instead of 'master'
+  $0 --remote origin                          # Use 'origin' instead of 'bitbucket'
 EOF
     exit 0
 }
@@ -62,6 +65,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --branch)
             MAIN_BRANCH="$2"
+            shift 2
+            ;;
+        --remote)
+            REMOTE_NAME="$2"
             shift 2
             ;;
         --workspace)
@@ -155,21 +162,21 @@ sync_repo() {
         echo "  Already on: $MAIN_BRANCH"
     fi
 
-    # Step 3: Pull latest (skip if no remote 'origin' configured)
+    # Step 3: Pull latest (skip if no remote configured)
     local has_remote
-    has_remote="$(cd "$repo_path" && git remote 2>/dev/null | grep -c '^origin$' || true)"
+    has_remote="$(cd "$repo_path" && git remote 2>/dev/null | grep -c "^${REMOTE_NAME}$" || true)"
 
     if [[ "$has_remote" -eq 0 ]]; then
-        echo "  Pull: skipped (no remote 'origin')"
-    elif (cd "$repo_path" && git pull origin "$MAIN_BRANCH" 2>/dev/null); then
+        echo "  Pull: skipped (no remote '$REMOTE_NAME')"
+    elif (cd "$repo_path" && git pull "$REMOTE_NAME" "$MAIN_BRANCH" 2>/dev/null); then
         echo "  Pull: success"
     else
         # Try fetch + reset if pull fails (e.g., diverged history)
         echo "  Pull failed, trying fetch + reset..."
-        if (cd "$repo_path" && git fetch origin "$MAIN_BRANCH" 2>/dev/null && git reset --hard "origin/$MAIN_BRANCH" 2>/dev/null); then
+        if (cd "$repo_path" && git fetch "$REMOTE_NAME" "$MAIN_BRANCH" 2>/dev/null && git reset --hard "${REMOTE_NAME}/$MAIN_BRANCH" 2>/dev/null); then
             echo "  Fetch + reset: success"
         else
-            echo "  ERROR: failed to pull latest from origin/$MAIN_BRANCH"
+            echo "  ERROR: failed to pull latest from ${REMOTE_NAME}/$MAIN_BRANCH"
             return 1
         fi
     fi
