@@ -87,3 +87,16 @@ Feature: Shaping Skill Behavior
 
   Scenario: Test case generation happens after slicing
     Then the "shaping" SKILL.md has "Slicing" before "Test Cases"
+
+  # --- Repo Mapping (monorepo) ---
+
+  Scenario: Supports repo mapping after slicing
+    Then the "shaping" SKILL.md mentions "Repo Mapping"
+    And the "shaping" SKILL.md mentions "repo-manifest.yaml"
+
+  Scenario: Repo mapping adds Repos column to slice summary
+    Then the "shaping" SKILL.md mentions "Repos"
+
+  Scenario: Repo mapping comes after slicing but before test case auto-generation
+    Then the "shaping" SKILL.md has "Slicing" before "### Repo Mapping"
+    And the "shaping" SKILL.md has "### Repo Mapping" before "Test Case Auto"

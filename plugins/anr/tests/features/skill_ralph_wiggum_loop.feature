@@ -96,3 +96,27 @@ Feature: Ralph Wiggum Loop Skill Behavior
     And the "ralph-wiggum-loop" SKILL.md contains a section matching "Phase 2.5"
     And the "ralph-wiggum-loop" SKILL.md contains a section matching "Phase 3: Pre-Commit"
     And the "ralph-wiggum-loop" SKILL.md has "## Phase 2.5" before "## Phase 3: Pre-Commit"
+
+  # --- Multi-repo Git Scope in Phase 4 ---
+
+  Scenario: Phase 4 identifies git scopes before committing
+    Then the "ralph-wiggum-loop" SKILL.md mentions "check-git-scope.sh"
+    And the "ralph-wiggum-loop" SKILL.md mentions "git scope"
+    And the "ralph-wiggum-loop" SKILL.md mentions "Identify git scopes"
+
+  Scenario: Phase 4 commits per sub-repo not from workspace root
+    Then the "ralph-wiggum-loop" SKILL.md mentions "For each affected sub-repo"
+    And the "ralph-wiggum-loop" SKILL.md mentions "Never `git add -A` or `git add .` from the workspace root"
+
+  Scenario: Phase 4 git scope check comes before commit sequence
+    Then the "ralph-wiggum-loop" SKILL.md has "Identify git scopes" before "**For each affected sub-repo**"
+
+  # --- Cross-repo Review Strategy in Phase 5 ---
+
+  Scenario: Phase 5 defines cross-repo review strategy
+    Then the "ralph-wiggum-loop" SKILL.md mentions "Cross-repo review strategy"
+    And the "ralph-wiggum-loop" SKILL.md mentions "per sub-repo"
+
+  Scenario: Passing repos proceed independently in review
+    Then the "ralph-wiggum-loop" SKILL.md mentions "Do NOT hold back the passing repo"
+    And the "ralph-wiggum-loop" SKILL.md mentions "each repo proceeds independently"
