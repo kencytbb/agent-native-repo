@@ -48,5 +48,9 @@ LINT_CONFIG := $(REPO_ROOT)/.lint-config.yaml
 lint-domain-boundary: ## Run domain boundary linter
 	python3 $(LINTERS_DIR)/lint-domain-boundary.py --config $(LINT_CONFIG) --root $(REPO_ROOT)
 
+.PHONY: lint-cross-service
+lint-cross-service: ## Run cross-service import linter
+	python3 $(LINTERS_DIR)/lint-cross-service-import.py --config $(LINT_CONFIG) --root $(REPO_ROOT)
+
 .PHONY: lint-arch
-lint-arch: lint-domain-boundary ## Run all architectural linters
+lint-arch: lint-domain-boundary lint-cross-service ## Run all architectural linters
