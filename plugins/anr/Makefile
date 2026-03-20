@@ -36,3 +36,17 @@ test-report: ## Run all tests and open HTML report
 .PHONY: install-test-deps
 install-test-deps: ## Install test dependencies
 	pip3 install -r $(TESTS_DIR)/requirements.txt
+
+# --- Architectural Linters ---
+
+SCRIPTS_DIR := $(shell dirname $(realpath $(lastword $(MAKEFILE_LIST))))/scripts
+LINTERS_DIR := $(SCRIPTS_DIR)/linters
+REPO_ROOT := $(shell git rev-parse --show-toplevel 2>/dev/null || pwd)
+LINT_CONFIG := $(REPO_ROOT)/.lint-config.yaml
+
+.PHONY: lint-domain-boundary
+lint-domain-boundary: ## Run domain boundary linter
+	python3 $(LINTERS_DIR)/lint-domain-boundary.py --config $(LINT_CONFIG) --root $(REPO_ROOT)
+
+.PHONY: lint-arch
+lint-arch: lint-domain-boundary ## Run all architectural linters
