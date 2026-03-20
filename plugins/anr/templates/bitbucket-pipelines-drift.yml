@@ -1,0 +1,30 @@
+# Drift Patrol — Bitbucket Pipeline Configuration
+#
+# Add this to your project's bitbucket-pipelines.yml to enable
+# weekly drift scanning with automatic PR creation.
+#
+# Prerequisites:
+#   - drift-patrol.sh in your scripts directory
+#   - .lint-config.yaml with boundary/service definitions
+#   - BITBUCKET_USER and BITBUCKET_APP_PASSWORD pipeline variables
+
+definitions:
+  steps:
+    - step: &drift-patrol
+        name: Drift Patrol — Weekly Scan
+        image: python:3.11-slim
+        script:
+          - pip install pyyaml
+          - bash plugins/anr/scripts/drift-patrol.sh --dry-run
+        artifacts:
+          - .drift-patrol-report.md
+
+  schedule:
+    drift-patrol-weekly:
+      cron: "0 8 * * 1"  # Every Monday at 8:00 UTC
+      step: *drift-patrol
+
+pipelines:
+  custom:
+    drift-patrol:
+      - step: *drift-patrol
