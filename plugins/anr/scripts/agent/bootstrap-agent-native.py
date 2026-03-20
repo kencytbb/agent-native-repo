@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import filecmp
 import json
 import os
 import shutil
@@ -802,6 +803,19 @@ def _identify_flat_services(domains: dict[str, dict], repo_path: Path) -> dict[s
     return to_move
 
 
+def _dirs_are_equivalent(dir_a: Path, dir_b: Path) -> bool:
+    """Return True if dir_a and dir_b have identical file trees and content."""
+    cmp = filecmp.dircmp(str(dir_a), str(dir_b))
+    # Any files only in one side means they differ
+    if cmp.left_only or cmp.right_only or cmp.diff_files:
+        return False
+    # Recursively check subdirectories
+    for subdir in cmp.common_dirs:
+        if not _dirs_are_equivalent(dir_a / subdir, dir_b / subdir):
+            return False
+    return True
+
+
 def reorganize_into_domains(
     domains: dict[str, dict],
     repo_path: Path,
@@ -821,7 +835,14 @@ def reorganize_into_domains(
         for name, src_path in sorted(services.items()):
             dst_path = domain_dir / name
             if dst_path.exists():
-                log.append(f"SKIPPED {name} → {domain}/{name} (target already exists)")
+                if src_path.is_dir() and _dirs_are_equivalent(src_path, dst_path):
+                    if dry_run:
+                        log.append(f"WOULD CLEANUP {name}/ (duplicate of {domain}/{name})")
+                    else:
+                        shutil.rmtree(src_path)
+                        log.append(f"CLEANED UP {name}/ (duplicate of {domain}/{name})")
+                else:
+                    log.append(f"SKIPPED {name} → {domain}/{name} (target already exists, source differs)")
                 continue
             if dry_run:
                 log.append(f"WOULD MOVE {name}/ → {domain}/{name}/")
