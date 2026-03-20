@@ -16,6 +16,20 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.6.4] - 2026-03-20
+
+### Added
+
+- **Domain boundary linter** (`lint-domain-boundary.py`) — mechanically validates imports don't cross defined domain boundaries in `.lint-config.yaml`. Supports Python and JS/TS imports. Agent-friendly VIOLATION/RULE/FIX error output.
+- **Cross-service import linter** (`lint-cross-service-import.py`) — detects imports crossing sub-repo/service boundaries. Supports `shared: true` exemption for shared libraries.
+- **Agent-friendly error formatter** (`format_agent_error.py`) — shared module producing standardized VIOLATION/RULE/FIX output across all linters, designed for agent context injection.
+- **`make lint-arch`** — new Makefile target that runs all architectural linters (domain-boundary + cross-service). Wired into self-review Check 1.
+- **Drift patrol script** (`drift-patrol.sh`) — background drift scanner that runs GC + self-evolve, collects violations, filters by severity, and optionally creates Bitbucket PRs. Supports `--dry-run` mode.
+- **Bitbucket Pipeline template** (`templates/bitbucket-pipelines-drift.yml`) — weekly scheduled pipeline for automated drift scanning via drift-patrol.sh.
+- **Golden principles enforcement shaping docs** — full shaping session (R0-R7, 3 shapes, fit check, breadboard with 2 closed loops: The Wall + The Sweeper) at `docs/design-docs/golden-principles-enforcement/`
+
+---
+
 ## [1.6.3] - 2026-03-19
 
 ### Added
