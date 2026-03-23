@@ -48,6 +48,32 @@ python3 scripts/agent/bootstrap-agent-native.py <repo-path> --skills-from /path/
 | `docs/QUALITY_SCORE.md` | Per-domain quality grades | Variable |
 | `.claude/settings.local.json` | Hook wiring for the target repo | Small |
 
+### Makefile Generation
+
+Auto-generates Makefiles using detected language tooling:
+
+| File | When | Targets |
+|------|------|---------|
+| `<service>/Makefile` | Per-service, if none exists | `test`, `lint`, `format`, `run`, `install`, `ci`, `help` |
+| Root `Makefile` | Monorepo/flat-monorepo only, if none exists | `test-all`, `lint-all`, `format-all`, `test-changed`, `lint-changed`, `ci`, `help` |
+
+- **Never overwrites** existing Makefiles — human edits are preserved
+- Root Makefile dispatches to per-service Makefiles via `$(MAKE) -C`
+- For single-repo, the per-service Makefile IS the root Makefile
+
+### Doc Scaffolding
+
+| File | Purpose |
+|------|---------|
+| `docs/design-docs/index.md` | Registry for architectural decision records — includes instructions and example format |
+| `docs/references/index.md` | Registry for LLM-friendly vendor doc extracts (max 500 lines each) |
+| `docs/exec-plans/active/.gitkeep` | Directory for in-progress execution plans |
+| `docs/exec-plans/completed/.gitkeep` | Directory for finished execution plans |
+
+- Existing index files are never overwritten
+- Auto-detects existing `.md` files in design-docs and references directories and lists them
+- exec-plans directories support the plan lifecycle: active plans are worked on, completed plans are archived
+
 ### Skills (up to 16) — from bundle or generated stubs
 
 Skills are sourced in priority order:

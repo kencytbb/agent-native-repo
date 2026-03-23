@@ -509,3 +509,248 @@ class TestDiscoverServicesFlat:
         all_names = {n for repos in domains.values() for n in repos}
         assert "api-svc" in all_names
         assert "my-lambda" in all_names
+
+
+# --- Phase C: Generate — Makefile ---
+
+class TestGenerateServiceMakefile:
+
+    def test_python_service_has_pytest(self):
+        info = {"language": "python", "framework": "fastapi", "type": "api"}
+        content = bootstrap.generate_service_makefile("my-svc", info, Path("/tmp/repo"))
+        assert "pytest" in content
+
+    def test_contains_all_required_targets(self):
+        info = {"language": "python", "type": "api"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        for target in ["test:", "lint:", "format:", "run:", "install:", "ci:"]:
+            assert target in content, f"Missing target: {target}"
+
+    def test_has_help_target(self):
+        info = {"language": "python", "type": "api"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        assert "help:" in content
+
+    def test_typescript_service_uses_npm(self):
+        info = {"language": "typescript", "type": "api"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        assert "npm" in content
+
+    def test_go_service_uses_go_test(self):
+        info = {"language": "go", "type": "api"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        assert "go test" in content
+
+    def test_ruby_service_uses_rspec(self):
+        info = {"language": "ruby", "type": "api"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        assert "rspec" in content
+
+    def test_unknown_language_falls_back_to_python(self):
+        info = {"language": "unknown", "type": "library"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        assert "test:" in content
+        assert "pytest" in content
+
+    def test_makefile_uses_tabs_not_spaces(self):
+        info = {"language": "python", "type": "api"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        lines = content.split("\n")
+        recipe_lines = [l for l in lines if l and l[0] == "\t"]
+        assert len(recipe_lines) > 0, "Makefile must use tab indentation for recipes"
+
+    def test_ci_target_depends_on_lint_and_test(self):
+        info = {"language": "python", "type": "api"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        ci_line = [l for l in content.split("\n") if l.startswith("ci:")][0]
+        assert "lint" in ci_line
+        assert "test" in ci_line
+
+    def test_header_includes_service_name_and_language(self):
+        info = {"language": "kotlin", "type": "api"}
+        content = bootstrap.generate_service_makefile("my-app", info, Path("/tmp/repo"))
+        assert "my-app" in content
+        assert "kotlin" in content
+
+    def test_strips_comments_from_tooling_commands(self):
+        """LANG_TOOLING commands may have '  # or: ...' comments — Makefile should strip them."""
+        info = {"language": "java", "type": "api"}
+        content = bootstrap.generate_service_makefile("svc", info, Path("/tmp/repo"))
+        assert "# or:" not in content
+
+
+class TestGenerateRootMakefile:
+
+    def test_contains_all_services(self):
+        domains = {
+            "backend": {"svc-a": {"language": "python"}, "svc-b": {"language": "python"}},
+            "frontend": {"web": {"language": "typescript"}},
+        }
+        content = bootstrap.generate_root_makefile(domains, Path("/tmp/repo"))
+        assert "backend/svc-a" in content
+        assert "backend/svc-b" in content
+        assert "frontend/web" in content
+
+    def test_has_dispatch_targets(self):
+        domains = {"backend": {"svc": {"language": "python"}}}
+        content = bootstrap.generate_root_makefile(domains, Path("/tmp/repo"))
+        for target in ["test-all:", "lint-all:", "format-all:", "test-changed:", "lint-changed:", "ci:", "help:"]:
+            assert target in content, f"Missing target: {target}"
+
+    def test_excludes_root_domain_services(self):
+        domains = {
+            "root": {"my-api": {"language": "python"}},
+            "backend": {"svc": {"language": "python"}},
+        }
+        content = bootstrap.generate_root_makefile(domains, Path("/tmp/repo"))
+        assert "root/my-api" not in content
+        assert "backend/svc" in content
+
+    def test_uses_make_c_for_dispatch(self):
+        domains = {"backend": {"svc": {"language": "python"}}}
+        content = bootstrap.generate_root_makefile(domains, Path("/tmp/repo"))
+        assert "$(MAKE) -C" in content
+
+    def test_uses_tabs(self):
+        domains = {"backend": {"svc": {"language": "python"}}}
+        content = bootstrap.generate_root_makefile(domains, Path("/tmp/repo"))
+        lines = content.split("\n")
+        recipe_lines = [l for l in lines if l and l[0] == "\t"]
+        assert len(recipe_lines) > 0
+
+
+# --- Phase C: Generate — Doc Scaffolding ---
+
+class TestGenerateDesignDocsIndex:
+
+    def test_returns_markdown_with_heading(self):
+        content = bootstrap.generate_design_docs_index(Path("/tmp/nonexistent"))
+        assert "# Design Documents" in content
+
+    def test_includes_instructions(self):
+        content = bootstrap.generate_design_docs_index(Path("/tmp/nonexistent"))
+        assert "How to add" in content
+
+    def test_includes_example_format(self):
+        content = bootstrap.generate_design_docs_index(Path("/tmp/nonexistent"))
+        assert "naming convention" in content.lower() or "YYYY-MM" in content
+
+    def test_shows_empty_state_when_no_docs(self):
+        content = bootstrap.generate_design_docs_index(Path("/tmp/nonexistent"))
+        assert "No design documents yet" in content
+
+    def test_lists_existing_docs(self, tmp_path):
+        dd_dir = tmp_path / "docs" / "design-docs"
+        dd_dir.mkdir(parents=True)
+        (dd_dir / "2024-01-auth-redesign.md").write_text("# Auth Redesign")
+        content = bootstrap.generate_design_docs_index(tmp_path)
+        assert "2024-01-auth-redesign.md" in content
+
+    def test_excludes_index_from_listing(self, tmp_path):
+        dd_dir = tmp_path / "docs" / "design-docs"
+        dd_dir.mkdir(parents=True)
+        (dd_dir / "index.md").write_text("# old index")
+        (dd_dir / "decision-1.md").write_text("# D1")
+        content = bootstrap.generate_design_docs_index(tmp_path)
+        assert "decision-1.md" in content
+        assert "[index.md]" not in content
+
+
+class TestGenerateReferencesIndex:
+
+    def test_returns_markdown_with_heading(self):
+        content = bootstrap.generate_references_index(Path("/tmp/nonexistent"))
+        assert "# References" in content
+
+    def test_mentions_500_line_limit(self):
+        content = bootstrap.generate_references_index(Path("/tmp/nonexistent"))
+        assert "500" in content
+
+    def test_shows_empty_state_when_no_refs(self):
+        content = bootstrap.generate_references_index(Path("/tmp/nonexistent"))
+        assert "No references yet" in content
+
+    def test_lists_existing_references(self, tmp_path):
+        ref_dir = tmp_path / "docs" / "references"
+        ref_dir.mkdir(parents=True)
+        (ref_dir / "aws-lambda.md").write_text("# AWS Lambda")
+        content = bootstrap.generate_references_index(tmp_path)
+        assert "aws-lambda.md" in content
+
+    def test_excludes_index_from_listing(self, tmp_path):
+        ref_dir = tmp_path / "docs" / "references"
+        ref_dir.mkdir(parents=True)
+        (ref_dir / "index.md").write_text("# old")
+        (ref_dir / "docker-best-practices.md").write_text("# Docker")
+        content = bootstrap.generate_references_index(tmp_path)
+        assert "docker-best-practices.md" in content
+        assert "[index.md]" not in content
+
+
+# --- Integration: Full Bootstrap with New Generators ---
+
+class TestBootstrapGeneratorsIntegration:
+
+    @pytest.fixture
+    def python_monorepo(self, tmp_path):
+        svc = tmp_path / "backend" / "my-api"
+        svc.mkdir(parents=True)
+        (svc / "requirements.txt").write_text("fastapi\n")
+        (svc / "main.py").write_text("from fastapi import FastAPI\napp = FastAPI()\n")
+        (tmp_path / ".git").mkdir()
+        return tmp_path
+
+    def test_creates_service_makefile(self, python_monorepo):
+        rc = bootstrap.run(python_monorepo, dry_run=False)
+        assert rc == 0
+        mf = python_monorepo / "backend" / "my-api" / "Makefile"
+        assert mf.exists()
+        assert "pytest" in mf.read_text()
+
+    def test_creates_root_makefile(self, python_monorepo):
+        rc = bootstrap.run(python_monorepo, dry_run=False)
+        assert rc == 0
+        mf = python_monorepo / "Makefile"
+        assert mf.exists()
+        assert "test-all" in mf.read_text()
+
+    def test_creates_design_docs_index(self, python_monorepo):
+        rc = bootstrap.run(python_monorepo, dry_run=False)
+        assert rc == 0
+        idx = python_monorepo / "docs" / "design-docs" / "index.md"
+        assert idx.exists()
+        assert "# Design Documents" in idx.read_text()
+
+    def test_creates_references_index(self, python_monorepo):
+        rc = bootstrap.run(python_monorepo, dry_run=False)
+        assert rc == 0
+        idx = python_monorepo / "docs" / "references" / "index.md"
+        assert idx.exists()
+        assert "# References" in idx.read_text()
+
+    def test_creates_exec_plans_directories(self, python_monorepo):
+        rc = bootstrap.run(python_monorepo, dry_run=False)
+        assert rc == 0
+        assert (python_monorepo / "docs" / "exec-plans" / "active" / ".gitkeep").exists()
+        assert (python_monorepo / "docs" / "exec-plans" / "completed" / ".gitkeep").exists()
+
+    def test_skips_existing_makefile(self, python_monorepo):
+        svc_mf = python_monorepo / "backend" / "my-api" / "Makefile"
+        svc_mf.write_text("# human-edited\n")
+        bootstrap.run(python_monorepo, dry_run=False)
+        assert svc_mf.read_text() == "# human-edited\n"
+
+    def test_dry_run_does_not_create_makefile(self, python_monorepo):
+        bootstrap.run(python_monorepo, dry_run=True)
+        assert not (python_monorepo / "backend" / "my-api" / "Makefile").exists()
+
+    def test_single_repo_gets_service_makefile_not_dispatcher(self, tmp_path):
+        (tmp_path / "requirements.txt").write_text("fastapi\n")
+        (tmp_path / "main.py").write_text("from fastapi import FastAPI\n")
+        (tmp_path / ".git").mkdir()
+        bootstrap.run(tmp_path, dry_run=False)
+        mf = tmp_path / "Makefile"
+        assert mf.exists()
+        content = mf.read_text()
+        assert "test-all" not in content
+        assert "test:" in content
