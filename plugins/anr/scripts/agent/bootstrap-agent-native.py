@@ -1828,35 +1828,88 @@ def write_file(path: Path, content: str, dry_run: bool, update: bool) -> str:
 # Main orchestration
 # ---------------------------------------------------------------------------
 
-def _resolve_bootstrap_root(repo_path: Path) -> Path:
+def _looks_like_repo_root(path: Path) -> bool:
+    """Return True if a directory looks like a valid bootstrap target.
+
+    A directory is a plausible repo root if it:
+    - Has its own .git directory, OR
+    - Contains subdirectories that look like services, OR
+    - Is itself a service directory (single-project repo)
+    """
+    if (path / ".git").exists():
+        return True
+    # Check if any immediate subdirectory is a service
+    for child in path.iterdir():
+        if child.is_dir() and child.name not in SKIP_DIRS and not child.name.startswith("."):
+            if is_service_dir(child):
+                return True
+            # Check one level deeper (domain/service pattern)
+            for grandchild in child.iterdir():
+                if grandchild.is_dir() and grandchild.name not in SKIP_DIRS and not grandchild.name.startswith("."):
+                    if is_service_dir(grandchild):
+                        return True
+    # Single-project repo
+    if is_service_dir(path):
+        return True
+    return False
+
+
+def _resolve_bootstrap_root(repo_path: Path, rerun: bool = False) -> Path:
     """Find the bootstrap root — where AGENTS.md and repo-manifest.yaml live.
 
-    When the user runs ``/anr:bootstrap`` without arguments (or from a
-    sub-directory), we walk up to find the repo root that contains the
-    agent-native files.  The search order is:
+    When ``rerun`` is False (first-time bootstrap / normal run):
+      Respect the given path if it looks like a valid bootstrap target.
+      Only walk up when the path doesn't look like a repo root.
 
-    1. If ``repo_path`` itself contains ``repo-manifest.yaml`` → use it.
-    2. Walk up parent directories looking for ``repo-manifest.yaml``.
-    3. Walk up looking for a ``.git`` directory (repo root heuristic).
-    4. Fall back to ``repo_path`` (first-time bootstrap, nothing exists yet).
+    When ``rerun`` is True (--update or --scan-new):
+      Prioritize finding the existing ``repo-manifest.yaml`` by walking up,
+      since the user expects to operate on an already-bootstrapped repo.
+
+    Search order (rerun=False):
+      1. repo_path has ``repo-manifest.yaml`` → use it
+      2. repo_path looks like a valid repo root → use it (first-time bootstrap)
+      3. Walk up for ``repo-manifest.yaml``
+      4. Walk up for ``.git``
+      5. Fallback to repo_path
+
+    Search order (rerun=True):
+      1. repo_path has ``repo-manifest.yaml`` → use it
+      2. Walk up for ``repo-manifest.yaml`` (find the existing bootstrap)
+      3. repo_path looks like a valid repo root → use it
+      4. Walk up for ``.git``
+      5. Fallback to repo_path
     """
     resolved = repo_path.resolve()
 
-    # 1. Check repo_path itself
+    # 1. Already bootstrapped here — always wins
     if (resolved / "repo-manifest.yaml").is_file():
         return resolved
 
-    # 2. Walk up looking for manifest
-    for parent in resolved.parents:
-        if (parent / "repo-manifest.yaml").is_file():
-            return parent
+    if rerun:
+        # 2 (rerun). Walk up first — find existing bootstrap root
+        for parent in resolved.parents:
+            if (parent / "repo-manifest.yaml").is_file():
+                return parent
 
-    # 3. Walk up looking for .git
-    for parent in [resolved] + list(resolved.parents):
+        # 3 (rerun). No manifest found anywhere — fall through to repo-root check
+        if _looks_like_repo_root(resolved):
+            return resolved
+    else:
+        # 2 (fresh). Looks like a valid target — respect the user's choice
+        if _looks_like_repo_root(resolved):
+            return resolved
+
+        # 3 (fresh). Walk up looking for existing bootstrap
+        for parent in resolved.parents:
+            if (parent / "repo-manifest.yaml").is_file():
+                return parent
+
+    # 4. Walk up looking for .git
+    for parent in resolved.parents:
         if (parent / ".git").exists():
             return parent
 
-    # 4. Fallback
+    # 5. Fallback
     return resolved
 
 
@@ -1868,7 +1921,8 @@ def run(repo_path: Path, dry_run: bool = False, update: bool = False,
         return 1
 
     # Resolve to bootstrap root (where AGENTS.md / manifest live)
-    repo_path = _resolve_bootstrap_root(repo_path)
+    rerun = update or scan_new
+    repo_path = _resolve_bootstrap_root(repo_path, rerun=rerun)
     results = []
 
     # Phase A + B: Scan and classify

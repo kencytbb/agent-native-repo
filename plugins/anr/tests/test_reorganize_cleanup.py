@@ -123,3 +123,120 @@ class TestReorganizeCleanup:
         assert not (repo / "svc").exists()
         assert (repo / "infra" / "svc" / "main.py").exists()
         assert any("MOVED" in msg for msg in log)
+
+
+class TestLooksLikeRepoRoot:
+    def test_dir_with_git(self, tmp_path):
+        (tmp_path / ".git").mkdir()
+        assert bootstrap._looks_like_repo_root(tmp_path) is True
+
+    def test_dir_with_service_children(self, tmp_path):
+        """A dir containing service-like subdirs is a valid target."""
+        svc = tmp_path / "my-service"
+        svc.mkdir()
+        (svc / "requirements.txt").write_text("flask")
+        assert bootstrap._looks_like_repo_root(tmp_path) is True
+
+    def test_dir_with_nested_domain_services(self, tmp_path):
+        """A dir containing domain/service structure is a valid target."""
+        svc = tmp_path / "backend" / "my-svc"
+        svc.mkdir(parents=True)
+        (svc / "package.json").write_text("{}")
+        assert bootstrap._looks_like_repo_root(tmp_path) is True
+
+    def test_single_project_dir(self, tmp_path):
+        """A dir that is itself a service is a valid target."""
+        (tmp_path / "requirements.txt").write_text("flask")
+        assert bootstrap._looks_like_repo_root(tmp_path) is True
+
+    def test_empty_dir(self, tmp_path):
+        assert bootstrap._looks_like_repo_root(tmp_path) is False
+
+
+class TestResolveBootstrapRoot:
+    def test_respects_explicit_path_with_services(self, tmp_path):
+        """When user provides a path with services, stay there — don't walk up."""
+        # Parent has .git (like AI-Practical workspace)
+        parent = tmp_path / "workspace"
+        parent.mkdir()
+        (parent / ".git").mkdir()
+
+        # Target dir has services but no .git (like investment/)
+        target = parent / "investment"
+        target.mkdir()
+        svc = target / "account" / "my-svc"
+        svc.mkdir(parents=True)
+        (svc / "serverless.yml").write_text("service: my-svc")
+
+        result = bootstrap._resolve_bootstrap_root(target)
+        assert result == target.resolve()
+
+    def test_walks_up_when_inside_service_dir(self, tmp_path):
+        """When user is inside a service subdir, walk up to bootstrapped root."""
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        (repo / "repo-manifest.yaml").write_text("domains: {}")
+        svc = repo / "backend" / "my-svc"
+        svc.mkdir(parents=True)
+
+        result = bootstrap._resolve_bootstrap_root(svc)
+        assert result == repo.resolve()
+
+    def test_uses_path_with_own_git(self, tmp_path):
+        """A dir with its own .git is always used directly."""
+        parent = tmp_path / "workspace"
+        parent.mkdir()
+        (parent / ".git").mkdir()
+
+        child = parent / "sub-repo"
+        child.mkdir()
+        (child / ".git").mkdir()
+
+        result = bootstrap._resolve_bootstrap_root(child)
+        assert result == child.resolve()
+
+    def test_fallback_to_given_path(self, tmp_path):
+        """Empty dir with no parent .git falls back to itself."""
+        target = tmp_path / "empty-project"
+        target.mkdir()
+
+        result = bootstrap._resolve_bootstrap_root(target)
+        assert result == target.resolve()
+
+    def test_rerun_walks_up_to_manifest(self, tmp_path):
+        """With rerun=True, walks up to find existing repo-manifest.yaml."""
+        # Bootstrapped root with manifest
+        root = tmp_path / "investment"
+        root.mkdir()
+        (root / "repo-manifest.yaml").write_text("domains: {}")
+
+        # Subdirectory that also has services (like account/)
+        subdir = root / "account"
+        subdir.mkdir()
+        svc = subdir / "my-svc"
+        svc.mkdir()
+        (svc / "serverless.yml").write_text("service: my-svc")
+
+        # rerun=False stays at account/ (has services)
+        result = bootstrap._resolve_bootstrap_root(subdir, rerun=False)
+        assert result == subdir.resolve()
+
+        # rerun=True walks up to investment/ (has manifest)
+        result = bootstrap._resolve_bootstrap_root(subdir, rerun=True)
+        assert result == root.resolve()
+
+    def test_rerun_falls_back_to_repo_root_when_no_manifest(self, tmp_path):
+        """With rerun=True but no manifest anywhere, still uses valid root."""
+        parent = tmp_path / "workspace"
+        parent.mkdir()
+        (parent / ".git").mkdir()
+
+        target = parent / "investment"
+        target.mkdir()
+        svc = target / "backend" / "my-svc"
+        svc.mkdir(parents=True)
+        (svc / "package.json").write_text("{}")
+
+        # No manifest anywhere — rerun falls through to repo-root check
+        result = bootstrap._resolve_bootstrap_root(target, rerun=True)
+        assert result == target.resolve()
