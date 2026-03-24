@@ -332,15 +332,15 @@ Invoke breadboarding when you need to:
 - Translate a high-level shape into concrete affordances
 - Reveal orthogonal concerns (parts that are independent of each other)
 
-### Tables Are the Source of Truth
+### Tables Are the Source of Truth — Mermaid Is Mandatory
 
-The affordance tables (UI and Non-UI) define the breadboard. The Mermaid diagram renders them.
+The affordance tables (UI and Non-UI) define the breadboard. The Mermaid diagram is a **mandatory** rendering of those tables — every breadboard must include one, even for backend-only shapes with no UI affordances.
 
 When receiving feedback on a breadboard:
 1. **First** — update the affordance tables (add/remove/modify affordances, update Wires Out)
 2. **Then** — update the Mermaid diagram to reflect those changes
 
-Never treat the diagram as the primary artifact. Changes flow from tables → diagram, not the reverse.
+Never treat the diagram as the primary artifact. Changes flow from tables → diagram, not the reverse. But never skip the diagram — it must always be present.
 
 ### CURRENT as Reserved Shape Name
 
@@ -583,7 +583,7 @@ After a shape is breadboarded, slice it into vertical implementation increments.
 **Key principle:** Every slice must end in demo-able UI. A slice without visible output is a horizontal layer, not a vertical slice.
 
 **Document outputs:**
-- **Slices doc** — slice definitions, per-slice affordance tables, sliced breadboard
+- **Slices doc** — slice definitions, per-slice affordance tables, per-slice Mermaid diagrams, sliced breadboard
 - **Slice plans** — individual implementation plans (V1-plan.md, V2-plan.md, etc.)
 
 ### Repo Mapping (monorepo only)

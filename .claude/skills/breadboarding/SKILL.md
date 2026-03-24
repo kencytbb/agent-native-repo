@@ -5,7 +5,7 @@ description: Transform a workflow description into affordance tables showing UI 
 
 # Breadboarding
 
-Breadboarding transforms a workflow description into a complete map of affordances and their relationships. The output is always a set of tables showing numbered UI and Code affordances with their Wires Out and Returns To relationships. The tables are the truth. Mermaid diagrams are optional visualizations for humans.
+Breadboarding transforms a workflow description into a complete map of affordances and their relationships. The output is always a set of tables showing numbered UI and Code affordances with their Wires Out and Returns To relationships, plus a Mermaid diagram that visualizes the wiring. The tables are the source of truth; the Mermaid diagram is a mandatory rendering of that truth for human readability.
 
 ---
 
@@ -24,7 +24,7 @@ You don't understand how an existing system works in its concrete details. You h
 **Output:**
 - UI Affordances table
 - Code Affordances table
-- (Optional) Mermaid visualization
+- Mermaid diagram
 
 **Note:** If the workflow spans multiple applications (frontend + backend), create ONE breadboard that tells the full story. Label places to show which system they belong to.
 
@@ -40,7 +40,7 @@ You have a new system sketched as an assembly of parts (mechanisms) per shaping.
 **Output:**
 - UI Affordances table
 - Code Affordances table
-- (Optional) Mermaid visualization
+- Mermaid diagram
 
 ### Mixtures
 
@@ -809,9 +809,9 @@ class dynamicForm chunk
 
 ---
 
-## Visualization (Mermaid)
+## Visualization (Mermaid) — Mandatory
 
-The tables are the truth. Mermaid diagrams are optional visualizations for humans.
+Every breadboard **must** include a Mermaid diagram alongside its affordance tables. The tables are the source of truth; the diagram is a mandatory rendering that makes wiring visible at a glance. Never skip the diagram — even for backend-only breadboards with no UI affordances.
 
 ### Basic Structure
 
@@ -1078,9 +1078,9 @@ Each slice needs a concrete demo that shows its mechanism working toward the R:
 
 The demo should be something you can show a stakeholder that demonstrates progress.
 
-### Visualizing Slices in Mermaid
+### Visualizing Slices in Mermaid — Mandatory
 
-Show the complete breadboard in every slice diagram, but use styling to distinguish scope:
+Every slice **must** include a Mermaid diagram showing the complete breadboard with styling to distinguish scope:
 
 | Category | Style | Description |
 |----------|-------|-------------|

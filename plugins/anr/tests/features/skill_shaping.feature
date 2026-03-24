@@ -100,3 +100,12 @@ Feature: Shaping Skill Behavior
   Scenario: Repo mapping comes after slicing but before test case auto-generation
     Then the "shaping" SKILL.md has "Slicing" before "### Repo Mapping"
     And the "shaping" SKILL.md has "### Repo Mapping" before "Test Case Auto"
+
+  # --- Mandatory Mermaid Diagrams ---
+
+  Scenario: Mermaid diagrams are mandatory for breadboards
+    Then the "shaping" SKILL.md mentions "mandatory"
+    And the "shaping" SKILL.md mentions "Mermaid"
+
+  Scenario: Slices doc includes per-slice Mermaid diagrams
+    Then the "shaping" SKILL.md mentions "per-slice Mermaid diagrams"

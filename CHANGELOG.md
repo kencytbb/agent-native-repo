@@ -16,6 +16,19 @@ This pulls the latest version from the marketplace repository.
 
 ---
 
+## [1.6.6] - 2026-03-24
+
+### Changed
+
+- **Mermaid diagrams now mandatory** in breadboarding and shaping skills — every breadboard and every slice must include a Mermaid diagram, even for backend-only shapes with no UI affordances.
+
+### Added
+
+- **Breadboarding BDD tests** (`skill_breadboarding.feature`) — 5 scenarios covering mandatory Mermaid output for breadboards and slices.
+- **Shaping BDD tests** — 2 new scenarios verifying mandatory Mermaid and per-slice diagram requirements.
+
+---
+
 ## [1.6.4] - 2026-03-20
 
 ### Added
